@@ -11,7 +11,10 @@
 #       automatic : /dev/watchdog 가 있으면 사용, 없으면 경고만 (기본)
 #       required  : watchdog 를 못 쓰면 그 노드는 리더가 되지 않음
 #       off       : 사용 안 함
-#     watchdog 타임아웃 = ttl(30) - safety_margin(5) = 25초
+#     watchdog 타임아웃 = ttl(기본 30, HA_TTL) - safety_margin(5) = 25초
+#     불안정한 VM(soft lockup 이력)이면 watchdog 을 끄지 말고 ttl 을 45~60 으로 올린다
+#       (일시 멈춤에 덜 민감, 대신 failover 가 그만큼 늦어짐 — 운영가이드 "ttl 조정")
+#     PoC / 구축 때 ha_test.sh --with-watchdog (T7) 로 실제 리부트되는지 한 번 확인
 #  2) failsafe_mode (Patroni 3.0+)
 #     etcd 전체 장애 시에도 Primary 가 모든 멤버와 REST 로 통신되면 Primary 유지.
 #     (없으면 etcd 가 죽는 순간 Primary 도 demote → 쓰기 전면 중단)

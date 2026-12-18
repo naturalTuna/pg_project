@@ -673,6 +673,50 @@ else
 fi
 
 # ============================================================
+#  4-C. pgbouncer 소스 (커넥션 풀러) — 최신 pgbouncer_x_y_z 태그의 릴리스 tarball
+#     installer/pgbouncer/pgbouncer-<버전>.tar.gz
+#     GitHub archive 는 configure / libusual 서브모듈이 없어 빌드 불가 → 릴리스 첨부 tarball 사용
+#     설치 시 항상 빌드·포함, 서비스는 기본 비활성 (PGBOUNCER_USE=y 또는 pgbouncer_setup.sh enable 로 켬)
+# ============================================================
+PGB_DIR="${INSTALLER_DIR}/pgbouncer"
+PGB_REF=""
+step "4-C. pgbouncer 소스 다운로드"
+div
+mkdir -p "${PGB_DIR}"
+if [[ -n "${LOCK_FILE}" && -n "${LOCK[PGBOUNCER]:-}" ]]; then
+    PGB_REF="${LOCK[PGBOUNCER]}"
+else
+    PGB_REF=$(fn_list_tags "pgbouncer/pgbouncer" | fn_pick_refs '^pgbouncer_\d+_\d+_\d+$' "${PG_MAJOR}" | head -1)
+fi
+if [[ -z "${PGB_REF}" ]]; then
+    warn "pgbouncer 태그 조회 실패 — pgbouncer 없이 패키징 (설치에는 영향 없음)"
+else
+    PGB_VER="${PGB_REF#pgbouncer_}"; PGB_VER="${PGB_VER//_/.}"
+    PGB_DEST="${PGB_DIR}/pgbouncer-${PGB_VER}.tar.gz"
+    if [[ -f "${PGB_DEST}" ]]; then
+        info "pgbouncer ${PGB_VER} 이미 존재 (스킵)"
+    else
+        rm -f "${PGB_DEST}.part"
+        for _u in "https://github.com/pgbouncer/pgbouncer/releases/download/${PGB_REF}/pgbouncer-${PGB_VER}.tar.gz" \
+                  "https://www.pgbouncer.org/downloads/files/${PGB_VER}/pgbouncer-${PGB_VER}.tar.gz"; do
+            if command -v wget &>/dev/null; then wget -q -O "${PGB_DEST}.part" "${_u}"; else curl -fsSL -o "${PGB_DEST}.part" "${_u}"; fi
+            # 빌드 가능한 릴리스 tarball 인지 (configure + libusual 포함)
+            if tar -tzf "${PGB_DEST}.part" 2>/dev/null | grep -q "^pgbouncer-${PGB_VER}/configure$"; then break; fi
+            rm -f "${PGB_DEST}.part"
+        done
+        if [[ -f "${PGB_DEST}.part" ]]; then
+            find "${PGB_DIR}" -maxdepth 1 -name 'pgbouncer-*.tar.gz' -delete
+            mv "${PGB_DEST}.part" "${PGB_DEST}"
+            fn_check_lock_sha256 SHA256_PGBOUNCER "${PGB_DEST}"
+            info "pgbouncer ${PGB_VER} → ${PGB_DEST}"
+        else
+            PGB_REF=""
+            warn "pgbouncer ${PGB_VER} 다운로드 실패 — pgbouncer 없이 패키징 (설치에는 영향 없음)"
+        fi
+    fi
+fi
+
+# ============================================================
 #  4-V. 시험 빌드 (--verify, 기본 off)
 #     이 서버(설치 서버와 같은 OS)에서 실제로 configure / make 해서
 #     "받은 구성으로 폐쇄망에서 빌드 가능한가" 를 미리 확인한다.
@@ -797,6 +841,24 @@ fn_verify() {
         else
             echo "  ✘ pgBackRest 빌드 실패 (meson / bzip2-devel / lz4-devel 확인) — VERIFY.log" >> "${REPORT}"
             warn "  ✘ pgBackRest 빌드 실패 — 설치 시 basebackup 만 사용 가능"
+        fi
+        rm -rf "${_bd}"
+    fi
+
+    # pgbouncer 시험 빌드
+    local _pgb_src
+    _pgb_src=$(ls "${PGB_DIR}"/pgbouncer-*.tar.gz 2>/dev/null | head -1)
+    if [[ -n "${_pgb_src}" ]]; then
+        local _bd
+        _bd=$(mktemp -d)
+        tar -xzf "${_pgb_src}" -C "${_bd}" --strip-components=1
+        if ( cd "${_bd}" && ./configure --with-openssl --without-cares --without-systemd && make ) >> "${VLOG}" 2>&1 \
+             && "${_bd}/pgbouncer" --version >> "${VLOG}" 2>&1; then
+            echo "  ✔ pgbouncer $(basename "${_pgb_src}" .tar.gz) 빌드 성공" >> "${REPORT}"
+            info "  ✔ pgbouncer 빌드 성공"
+        else
+            echo "  ✘ pgbouncer 빌드 실패 (libevent-devel / openssl-devel 확인) — VERIFY.log" >> "${REPORT}"
+            warn "  ✘ pgbouncer 빌드 실패 — 설치 시 pgbouncer 건너뜀"
         fi
         rm -rf "${_bd}"
     fi
@@ -1020,6 +1082,7 @@ LOCK_OUT="${WORK_DIR}/BUILD_LOCK.txt"
         echo "EXT_${_n}=${EXT_FINAL[${_n}]}"
     done
     [[ -n "${PGBR_REF}" ]] && echo "PGBACKREST=${PGBR_REF}"
+    [[ -n "${PGB_REF}" ]] && echo "PGBOUNCER=${PGB_REF}"
     echo "# ── sha256 (--lock 재다운로드 시 같은지 대조: 태그 이동 / 변조 감지) ──"
     for _f in "${EXT_SRC_DIR}"/*.tar.gz; do
         [[ -f "${_f}" ]] || continue
@@ -1028,6 +1091,7 @@ LOCK_OUT="${WORK_DIR}/BUILD_LOCK.txt"
         done
     done
     [[ -n "${PGBR_REF}" && -f "${PGBR_DEST:-}" ]] && echo "SHA256_PGBACKREST=$(fn_sha256 "${PGBR_DEST}")"
+    [[ -n "${PGB_REF}" && -f "${PGB_DEST:-}" ]] && echo "SHA256_PGBOUNCER=$(fn_sha256 "${PGB_DEST}")"
     echo "VERIFY=${VERIFY_RESULT}"
     echo "# ── 받은 rpm (기록용 — --lock 재다운로드 시 rpm 은 저장소의 현재 버전을 받음) ──"
     for _f in "${WORK_DIR}"/PKG/*.rpm; do

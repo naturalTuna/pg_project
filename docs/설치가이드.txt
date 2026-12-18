@@ -329,6 +329,11 @@
     HA_WATCHDOG_SEL=1
     HA_FAILSAFE=y
     HA_SYNC_MODE=n
+    HA_TTL=30                         (soft lockup 이력 있는 VM 은 watchdog 끄지 말고 45~60.
+                                       failover 가 그만큼 늦어짐 — 운영가이드 5-6)
+    HA_NODE_WATCH=y                   (노드 재부팅 감지 알림, etcd 서버 ~/pgha/node_watch.sh)
+    PGBOUNCER_USE=n                   (pgbouncer 는 항상 설치, 기본 비활성. y 면 설정 생성 +
+                                       VIP:6432 로 접속 + 서비스 enable — 운영가이드 12)
     REPL_PASS_HA=<복제 패스워드>      (비우면 자동 생성)
     SU_PASS=<superuser 패스워드>      (비우면 자동 생성)
 
@@ -421,6 +426,11 @@
     T5  VIP 보정         VIP 강제 제거 -> vip_check 가 다시 붙이는지
     T6  etcd 정지        failsafe_mode: etcd 가 죽어도 쓰기 계속
     T7  watchdog 펜싱    Leader Patroni 를 멈춰 노드 리부트 확인
+
+    ※ PoC / 신규 구축 때는 T7 을 꼭 한 번 돌릴 것:  bash ha_test.sh --only T7 --with-watchdog
+       watchdog mode=automatic 은 /dev/watchdog 를 못 열어도 경고만 하고 넘어가므로
+       실제로 리부트되는지(= 펜싱이 동작하는지) 는 돌려 봐야 안다.
+       같이 확인: etcd 서버 ~/pgha/node_watch.log 에 NODE_REBOOTED 알림 (운영가이드 5-5, 5-7)
 
  10-2. 수동 - 자동화하지 않은 것
     준비: 터미널 3개

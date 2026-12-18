@@ -3,6 +3,7 @@
 ================================================================================
   대상      : naturalTuna/pg_project 로 설치한 PostgreSQL (single / HA)
   작성일    : 2026-11-09  (11-5 대량 이관 추가: 2026-11-24)
+              (VIP 중복 감지 / 재부팅 알림 / ttl / T7 / systemd timer / pgbouncer 추가: 2026-12-18)
   같이 보기 : 아키텍처_가이드.pdf (그림으로 보는 구성 / 장애 동작)
               설치가이드.txt (설치, 테스트, 재설치)
               pgmon_가이드.txt (모니터링 상세)
@@ -24,6 +25,7 @@
     9. 장애 대응 플레이북
    10. 로그 위치 모음
    11. 정기 작업 / 변경 작업  (11-5 대량 데이터 이관 / 마이그레이션)
+   12. pgbouncer (커넥션 풀러, 기본 비활성)
 
 
 ================================================================================
@@ -33,6 +35,8 @@
   [매일]
    [ ] patronictl -c $PYML list            Leader 1, Replica streaming, Lag 작음   (HA)
    [ ] bash ~/pgvip/vip_watch.sh --once    OK                       (HA, etcd 서버)
+   [ ] grep -E 'NODE_REBOOTED|VIP_CONFLICT' ~/pgha/node_watch.log ~/pgvip/vip_watch.log
+                                           새 줄 없음 (있으면 5-5 / 4장)  (HA, etcd 서버)
    [ ] tail /pgdata/log/pg_basebackup.log  어젯밤 백업 성공
        (pgbackrest) pgbackrest --stanza=<stanza> info   마지막 백업 시각 / status ok
    [ ] psql -c "select failed_count, last_failed_time from pg_stat_archiver;"
@@ -186,6 +190,73 @@
     -> pgmon conf/notify.conf 의 채널(log / command / webhook) 로 발송
     비워두면 ~/pgvip/vip_watch.log 에만 기록
 
+  VIP 중복 감지 (vip_check, arping -D)
+    목적  멈췄다 깨어난 구 Primary 가 VIP 를 쥔 채 돌아오는 상황을 빨리 정리
+    방법  vip_check 가 돌 때마다  sudo -n arping -D -c 2 -I <dev> <VIP>
+          다른 MAC 이 응답하면 = 누군가 같은 IP 를 쓰는 중 (자기 MAC 응답은 빼고 판단)
+    판단
+      REST /primary 503 (리더 아님)    VIP 있으면 즉시 제거                         (기존)
+      REST 무응답 + 다른 MAC 응답      기다리지 않고 즉시 제거 + 알림
+                                        (중복이 없으면 기존대로 2회 연속 무응답일 때 제거)
+      REST 200 (리더) + 다른 MAC 응답
+        다른 노드가 전부 503 (리더 아님) -> 이 노드가 VIP 유지(없으면 추가) + GARP 재전송 + 알림
+        리더 여부 확정 불가 (다른 노드도 200 / 무응답) -> 제거(없으면 추가 보류) + 알림
+                                        -> 5초 뒤 한 번 더 확인, 상대가 내려놓으면 리더가 다시 가져감
+      ※ "다른 MAC 이 있으면 무조건 제거" 로 하면 정상 리더도 같이 VIP 를 놓아 공백이 생긴다.
+        그래서 다른 노드가 리더가 아님이 확인되면 리더는 유지하고 상대가 놓게 한다.
+    알림  VIP_CONFLICT  CRIT
+          노드    /pgdata/log/vip.log, syslog (journalctl -t pgvip),
+                  마커 /pgdata/log/.pgvip_<클러스터>.conflict
+          etcd 서버 vip_watch 가 마커를 읽어 pgmon 채널로 바로 발송 (2회 확인 없이)
+          같은 상태 + 같은 MAC 은 10분에 한 번만
+    확인 (조회만)
+      sudo arping -D -c 2 -I <dev> <VIP>; echo $?    0 = 중복 없음 / 1 = 다른 장비 응답 (MAC 표시)
+      grep VIP_CONFLICT /pgdata/log/vip.log
+      응답한 MAC 의 주인 찾기: 각 노드 ip link show <dev> | grep ether, 스위치 MAC 테이블
+    권한  sudo -n arping (기존 VIP 사전조건의 sudoers 에 /usr/sbin/arping 포함)
+    끄기  vip_check.sh 상단 VIP_DAD="n"
+          EPEL 의 arping(Habets) 은 -D 의미가 달라 동작하지 않음 -> iputils arping 사용
+          (설치 사전 점검이 iputils 가 아니면 경고)
+
+  vip_check 주기 줄이기 - systemd timer (선택)
+    기본 cron 은 매분 + 내부 20초 간격 -> 최악 약 20초 동안 어긋난 VIP 가 남을 수 있음.
+    timer 로 5초 간격이면 그 공백이 5초 (+ arping 2초) 수준으로 줄어든다.
+    전제  unit 등록에 sudo 필요. 실행 계정은 설치 계정 (sudo -n ip / arping 되는 계정)
+    1) 각 DB 노드: 서비스 + 타이머 생성 (계정 / 경로는 환경에 맞게)
+         sudo tee /etc/systemd/system/pgvip-check.service >/dev/null <<'EOF'
+         [Unit]
+         Description=pg_project VIP check (vip_check.sh --once)
+         [Service]
+         Type=oneshot
+         User=postgres
+         ExecStart=/bin/bash /postgres/app/etc/patroni/vip_check.sh --once
+         EOF
+         sudo tee /etc/systemd/system/pgvip-check.timer >/dev/null <<'EOF'
+         [Unit]
+         Description=pg_project VIP check every 5s
+         [Timer]
+         OnBootSec=30s
+         OnUnitActiveSec=5s
+         AccuracySec=1s
+         [Install]
+         WantedBy=timers.target
+         EOF
+         sudo systemctl daemon-reload && sudo systemctl enable --now pgvip-check.timer
+    2) cron 줄 제거 (둘 다 돌아도 lock 으로 안전하지만 불필요한 중복)
+         crontab -l | grep -v 'vip_check.sh' | crontab -
+    3) 확인 (조회만)
+         systemctl list-timers pgvip-check.timer
+         journalctl -u pgvip-check -n 20 --no-pager
+         tail -f /pgdata/log/vip.log
+    주의
+      - --once 로 실행 (인자 없이 돌리면 내부에서 20초 x3 을 돌아 timer 의미가 없음)
+      - 실행 중이면 다음 실행은 겹치지 않고 끝난 뒤에 돈다 (중복 감지 시 5초 재확인 포함 1회 최대 ~15초)
+      - 1~2초처럼 너무 짧게 잡으면 REST / ARP 호출만 늘어난다. 3~5초 권장
+      - 되돌리기: sudo systemctl disable --now pgvip-check.timer  + cron 줄 복구
+                 (* * * * * bash /postgres/app/etc/patroni/vip_check.sh >/dev/null 2>&1)
+      - etcd 서버 vip_watch 는 감시·알림용이라 cron(매분) 그대로 둬도 됨
+      - add_node.sh 로 추가한 노드에도 같은 timer 를 만들 것
+
   VIP 끄기 (임시)
     각 DB 노드 crontab 에서 vip_check 줄 주석, etcd 서버 crontab 에서 vip_watch 줄 주석
     patroni.yml 의 postgresql.callbacks 블록 삭제 -> patronictl -c $PYML reload $CL
@@ -209,6 +280,8 @@
       - 서버 리부트 후에도 softdog 은 /etc/modules-load.d/softdog.conf 로 자동 로드
       - 끄려면 양쪽 patroni.yml 의 watchdog.mode 를 "off" 로
         -> patronictl -c $PYML reload $CL
+        단, 불안정한 VM 때문에 끄려는 거라면 끄지 말고 5-6 (ttl 조정)
+      - 구축 / PoC 때 실제로 리부트되는지 한 번 확인 -> 5-7
 
  5-2. failsafe_mode
     역할  etcd 전체 장애 시에도 Primary 가 모든 멤버와 REST(8008) 로 통신되면 유지
@@ -260,6 +333,68 @@
         8008 로 통신돼야 Primary 유지 -> 새 노드와 8008 통신 필수
       - postgresql.conf 메모리 설정은 기존 노드 값을 그대로 씀
         (사양이 다르면 patronictl edit-config 로 조정)
+
+ 5-5. 노드 재부팅 알림 (node_watch)
+    구성  etcd 서버 ~/pgha/node_watch.sh   crontab 매분
+          HA 설치 시 기본 배포 (HA_NODE_WATCH=n 이면 없음). VIP 사용 여부와 무관
+    감시  Primary / Standby / etcd 서버 자신의 boot_id
+          (/proc/sys/kernel/random/boot_id — 부팅할 때마다 바뀌는 값)
+    알림
+      NODE_REBOOTED     CRIT  boot_id 가 바뀜 = 재부팅됨
+                              부팅 시각, uptime, 직전 / 현재 Patroni 역할 포함
+                              직전 역할이 Primary 면 "watchdog 펜싱 가능성" 표시 -> 9-7
+      NODE_UNREACHABLE  WARN  SSH 2분 연속 실패 (다운 / 네트워크 / 재부팅 중). 복구되면 RESOLVED
+    채널  node_watch.sh 상단 PGMON_HOME="<pgmon 경로>" -> pgmon notify.conf 의 채널
+          항상 남는 곳: ~/pgha/node_watch.log, syslog (journalctl -t pgnode)
+    확인 (조회만)
+      bash ~/pgha/node_watch.sh --once        노드별 boot_id / uptime / 역할 출력
+      tail ~/pgha/node_watch.log
+      grep NODE_REBOOTED ~/pgha/node_watch.log
+    참고
+      - 노드가 꺼져 있던 동안 재부팅됐어도 돌아온 뒤 첫 실행에서 boot_id 비교로 잡힘
+      - etcd 서버 자신이 재부팅되면 부팅 후 첫 cron 실행에서 알림
+      - add_node.sh 가 새 노드를 NODES 에 자동 추가 (수동이면 node_watch.sh 상단 NODES=(...))
+      - 끄기: etcd 서버 crontab 에서 node_watch 줄 주석
+
+ 5-6. ttl 조정 - 불안정한 VM (soft lockup 이력)
+    증상  journalctl -k / dmesg 에 "soft lockup", "hung_task", "rcu_sched stall"
+          VM 이 몇십 초씩 멈췄다 돌아옴 -> watchdog 리부트 또는 불필요한 failover
+    원칙  watchdog 은 끄지 말 것
+          (끄면 멈췄다 깨어난 구 Primary 가 잠깐이라도 쓰기를 받는 P-P 위험이 생김)
+          대신 ttl 을 늘려 "일시 멈춤" 에 덜 민감하게 만든다
+    값    ttl 30 (기본) -> 45 ~ 60
+          watchdog 타임아웃 = ttl - safety_margin(5)   30 -> 25초 / 45 -> 40초 / 60 -> 55초
+          대가: failover 도 그만큼 늦어짐 (Leader key 만료를 기다리므로 약 ttl 초 + 승격 시간)
+          규칙: ttl >= loop_wait + 2 x retry_timeout  (기본 10 + 2x10 = 30)
+    신규 설치
+      install.conf  HA_TTL=45      (대화형: "Patroni ttl 초" 질문, 30~120)
+    운영 중 변경 (재시작 불필요, 클러스터 전체에 적용)
+      조회 먼저  patronictl -c $PYML show-config | grep -E 'ttl|loop_wait|retry_timeout'
+      변경       patronictl -c $PYML edit-config      ->  ttl: 45
+      확인       patronictl -c $PYML show-config | grep ttl
+                 journalctl -u patroni --since "10 min ago" | grep -i watchdog
+                 (Leader 노드의 watchdog 타임아웃이 새 값으로 다시 잡히는지. 안 바뀌어 보이면
+                  다음 switchover / Patroni 재시작 때 반영됨)
+    그래도 lockup 이 계속되면 VM 호스트의 CPU 오버커밋 / 스토리지 지연 확인이 먼저
+    (ttl 은 완충일 뿐 원인 해결이 아님)
+
+ 5-7. PoC / 구축 때 watchdog 리부트 실제 확인 (ha_test.sh T7)
+    왜    watchdog mode: automatic 은 /dev/watchdog 를 못 열어도 경고만 하고 넘어간다.
+          "펜싱이 있다고 믿었는데 실제로는 없음" 을 막으려고 한 번은 실제로 돌려 본다.
+    언제  PoC, 신규 구축 직후, OS / 커널 / VM 플랫폼 변경 후, ttl 을 바꾼 뒤
+          운영 중에는 하지 말 것 (Leader 노드가 실제로 리부트됨)
+    실행  (etcd 서버, 패키지 디렉토리)
+          bash ha_test.sh --only T7 --with-watchdog
+    동작  Leader 의 Patroni 를 멈춤(SIGSTOP) -> watchdog 타임아웃(ttl - 5초) 뒤 그 노드 리부트
+          -> Standby 승격 -> VIP 이동
+    합격  PASS "T7 failover"  (새 Leader / VIP / 쓰기 가능까지 걸린 초)
+          PASS "T7 watchdog 리부트"  (내려간 시각 / 다시 올라온 시각)
+          + 5-5 의 NODE_REBOOTED 알림이 실제 채널로 오는지까지 확인하면 알림 경로도 검증됨
+    실패  "리부트되지 않음" -> lsmod | grep softdog, ls -l /dev/watchdog,
+          journalctl -u patroni | grep -i watchdog
+          멈춘 Patroni 풀기: sudo kill -CONT $(pgrep -f bin/patroni)
+    기록  리포트(~/ha_test_report_<시각>.txt)의 소요 시간을 구축 보고서에 남겨 두면
+          "장애 시 failover 는 몇 초" 의 근거가 됨
 
 
 ================================================================================
@@ -496,15 +631,19 @@
     ※ pg_wal 디렉토리 파일을 직접 지우지 말 것
     대량 이관처럼 WAL 이 한꺼번에 쏟아지는 작업은 미리 11-5 대로 (아카이브 / Standby 분리)
 
- 9-7. 노드가 갑자기 리부트됨
+ 9-7. 노드가 갑자기 리부트됨  (알림: NODE_REBOOTED, 5-5)
     watchdog 동작 가능성 : journalctl -b -1 | grep -i -E 'watchdog|softdog'
     직전 Patroni 상태 : journalctl -u patroni -b -1 | tail -50
     원인 : Patroni hang, 메모리 부족(OOM), IO 멈춤 -> 해결 후 재합류 확인
+    VM 멈춤(soft lockup) 이 원인이면 : journalctl -k -b -1 | grep -i -E 'soft lockup|hung_task'
+      -> watchdog 끄지 말고 ttl 조정 (5-6)
+    재합류 후 VIP 중복이 없었는지 : grep VIP_CONFLICT /pgdata/log/vip.log (4장 VIP 중복 감지)
 
  9-8. VIP 로 접속 안 됨
     vip_watch --once 로 위치 확인 -> 리더 노드에 VIP 있는지
     있으면 : sudo arping -U -c 3 -I <dev> <VIP>, 앱 서버 arp -n | grep <VIP>
     없으면 : bash vip_check.sh --once, /pgdata/log/vip.log, sudo -n ip 동작 확인
+    VIP_CONFLICT 가 있으면 : sudo arping -D -c 2 -I <dev> <VIP> 로 응답 MAC 확인 -> 그 장비에서 VIP 제거
 
 
 ================================================================================
@@ -517,6 +656,9 @@
   etcd                 journalctl -u etcd
   VIP (노드)           /pgdata/log/vip.log
   VIP 감시 (etcd 서버) ~/pgvip/vip_watch.log
+  VIP 중복 알림        /pgdata/log/vip.log (VIP_CONFLICT), journalctl -t pgvip
+  재부팅 감시          ~/pgha/node_watch.log (etcd 서버), journalctl -t pgnode
+  pgbouncer            /pgdata/log/pgbouncer.log
   백업                 /pgdata/log/pg_basebackup.log
   pgBackRest           /postgres/app/etc/backup/pgbackrest/log/  (HA 저장소: etcd 서버)
   WAL 정리             /pgdata/log/wal_cleanup.log
@@ -643,3 +785,66 @@
 ================================================================================
   END
 ================================================================================
+
+
+================================================================================
+ 12. pgbouncer (커넥션 풀러, 기본 비활성)
+================================================================================
+
+  정책
+    설치 패키지에는 항상 포함, 서비스는 등록만 하고 기본 비활성 (systemctl disable)
+    install.conf PGBOUNCER_USE=y 면 설치 때 바로 켬 (기본 n, HA_VIP_USE 와 같은 방식)
+
+  구성
+    각 DB 노드  /postgres/app/pgbouncer/{bin,lib,conf,run}   서비스 pgbouncer.service
+                로컬 PostgreSQL(127.0.0.1:5432) 로 연결, listen 0.0.0.0:6432
+    HA + VIP    앱 -> VIP:6432 -> (VIP 가 있는 노드 = Primary) 의 pgbouncer -> Primary
+                failover 시 VIP 이동 -> 앱 재접속이 새 Primary 의 pgbouncer 로 감 (설정 변경 없음)
+    libevent    DB 노드에 없어도 되게 pgbouncer/lib 에 동봉 (RUNPATH=$ORIGIN/../lib)
+
+ 12-1. 켰는지 확인 (조회만, 각 DB 노드)
+    systemctl is-enabled pgbouncer; systemctl is-active pgbouncer
+    ss -lntp | grep 6432
+    한 번에 (모든 노드):  bash <pgbouncer_setup.sh> status
+
+ 12-2. 켜기 / 끄기
+    single  bash /postgres/app/pgbouncer/pgbouncer_setup.sh  enable | disable | status
+    HA      (etcd 서버) bash ~/pgha/pgbouncer_setup.sh        enable | disable | status
+    enable 이 하는 일
+      1) Primary 에 pgbouncer 계정 + 함수 pgbouncer.get_auth()
+         (SECURITY DEFINER, pg_shadow 의 SCRAM 해시 조회. 실행 권한은 pgbouncer 계정만)
+      2) 모든 노드에 pgbouncer.ini / userlist.txt (0600) 생성
+      3) sudo systemctl enable pgbouncer + restart
+         (systemd / sudo 가 없으면 pgbouncer -d 로 띄우고 "재부팅 시 자동 시작 안 됨" 안내)
+      4) Primary 에서 127.0.0.1:6432 관리 콘솔 접속 확인 + status 출력
+    다시 enable 해도 안전 (auth 패스워드 재사용, 실행 중이면 restart)
+    disable  stop + disable. 설정 파일 / DB 계정은 유지 (다시 enable 하면 그대로)
+
+ 12-3. 인증
+    auth_type scram-sha-256 + auth_query -> 사용자 패스워드는 파일에 없음 (DB 의 SCRAM 해시 사용)
+    auth_user(pgbouncer) 패스워드만 conf/userlist.txt (0600)
+    superuser(postgres) 는 pgbouncer 로그인 불가 (get_auth 에서 제외) -> 관리 작업은 5432 직접
+    pgbouncer -> PostgreSQL 은 127.0.0.1 접속이라 pg_hba 의 클라이언트 IP 제한이 적용되지 않음
+      -> 접속 대역 제한은 방화벽(6432) 으로
+
+ 12-4. 설정 변경
+    pgbouncer_setup.sh 상단  PGB_POOL_MODE / PGB_MAX_CLIENT / PGB_POOL_SIZE / PGB_PORT
+      -> bash pgbouncer_setup.sh enable 다시 실행 (모든 노드 같은 값으로)
+    직접 수정  /postgres/app/pgbouncer/conf/pgbouncer.ini -> sudo systemctl reload pgbouncer
+               (HA 는 모든 노드 같게. enable 을 다시 돌리면 직접 수정한 내용은 덮어씀)
+    pool_mode
+      session      기본. 앱 코드 영향 없음
+      transaction  서버 커넥션 수를 크게 줄임. 세션 기능(SET, LISTEN, advisory lock,
+                   세션 temp table, 일부 prepared statement 사용 방식) 제약 -> 앱 확인 후
+
+ 12-5. 관리 콘솔
+    psql -h 127.0.0.1 -p 6432 -U pgbouncer pgbouncer     (패스워드: conf/userlist.txt)
+      SHOW POOLS;  SHOW CLIENTS;  SHOW SERVERS;  SHOW STATS;
+      RELOAD;  PAUSE <db>;  RESUME <db>;
+
+ 12-6. 기타
+    방화벽  sudo firewall-cmd --permanent --add-port=6432/tcp && sudo firewall-cmd --reload
+    로그    /pgdata/log/pgbouncer.log
+    노드 추가  add_node.sh 가 새 노드에 서비스(disabled) 등록 + pgbouncer_setup.sh 의 NODES 에 추가
+               켜져 있는 상태면 bash ~/pgha/pgbouncer_setup.sh enable 을 다시 실행
+    pgbouncer 소스가 없는 예전 패키지  설치는 건너뛰고 계속 진행 (pg_download.sh 로 다시 받으면 포함)

@@ -16,6 +16,10 @@
 #    ip / arping 은 sudo 로 실행 (HA 사전조건의 sudo NOPASSWD 사용)
 #    좁히려면 /etc/sudoers.d/ 에:  postgres ALL=(root) NOPASSWD: /usr/sbin/ip, /usr/sbin/arping
 #    3) vip_watch.sh (etcd 서버, 감시자) — 리더/VIP 위치 교차 확인, 어긋나면 노드에 보정 요청 + 알림
+#    4) VIP 중복 감지 (vip_check) — arping -D 로 "다른 MAC 이 같은 VIP 에 응답하는지" 확인
+#       멈췄다 깨어난 구 Primary 가 VIP 를 쥐고 있는 상황을 빨리 정리한다.
+#       리더가 아닌데 중복이면 즉시 제거 / 리더인데 중복이면 다른 노드가 전부 503 일 때만 유지
+#       알림: vip.log + syslog(pgvip) + 마커 → vip_watch 가 pgmon 채널로 발송 (VIP_CONFLICT)
 #  한계
 #    구 Primary 가 통째로 멈추면(커널 hang, VM 정지) callback 도 vip_check 도 못 돌아 VIP 가 남는다.
 #    새 Primary 의 arping 으로 트래픽은 넘어오지만, 멈춘 노드를 확실히 내리는 건 watchdog(fencing) 영역.
@@ -37,6 +41,14 @@ vip_iface() {
 
 vip_present() { ip -o -4 addr show 2>/dev/null | grep -q "inet ${VIP}/"; }
 
+# gratuitous ARP — 스위치 / 다른 서버의 ARP 캐시를 이 노드 MAC 으로 갱신
+vip_garp() {   # vip_garp [dev]
+    local dev="${1:-$(vip_iface)}"
+    sudo -n arping -U -c 3 -I "${dev}" "${VIP}" >/dev/null 2>&1 \
+        || sudo -n arping -A -c 3 -I "${dev}" "${VIP}" >/dev/null 2>&1 \
+        || { log "arping 실패 (iputils 설치 / sudo 권한 확인) — 다른 서버 ARP 갱신이 늦을 수 있음"; return 1; }
+}
+
 vip_add() {
     vip_present && return 0
     local dev label
@@ -44,10 +56,7 @@ vip_add() {
     [[ -z "${dev}" ]] && { log "VIP 추가 실패: ${NODE_IP} 를 가진 인터페이스를 못 찾음 (VIP_IFACE 지정 필요)"; return 1; }
     label="${dev}:pgvip"; [[ ${#label} -gt 15 ]] && label=""
     if sudo -n ip addr add "${VIP}/${VIP_PREFIX}" dev "${dev}" ${label:+label "${label}"} 2>>"${LOG}"; then
-        # gratuitous ARP — 스위치 / 다른 서버의 ARP 캐시를 이 노드 MAC 으로 갱신
-        sudo -n arping -U -c 3 -I "${dev}" "${VIP}" >/dev/null 2>&1 \
-            || sudo -n arping -A -c 3 -I "${dev}" "${VIP}" >/dev/null 2>&1 \
-            || log "arping 실패 (iputils 설치 / sudo 권한 확인) — 다른 서버 ARP 갱신이 늦을 수 있음"
+        vip_garp "${dev}"
         log "VIP 추가 ${VIP}/${VIP_PREFIX} dev ${dev} ($1)"
     else
         log "VIP 추가 실패 (위 줄의 ip 에러 확인 — sudo -n ip 권한 / 인터페이스)"
@@ -70,6 +79,71 @@ vip_del() {
 # 여러 경로(callback / check)에서 동시에 손대지 않도록 — 변경하는 구간에서만 잡는다
 vip_lock()   { exec 8> "${LOG%/*}/.pgvip_${CLUSTER_NAME}.lock"; flock -w 30 8 || { log "lock 대기 시간 초과"; return 1; }; }
 vip_unlock() { flock -u 8 2>/dev/null; exec 8>&-; }
+
+# ── VIP 중복(다른 MAC) 감지 ─────────────────────────────────
+#   arping -D (DAD: 출발지 0.0.0.0) 로 VIP 를 물어서 "다른 MAC" 이 응답하면 누군가 같은 IP 를 쓰는 중.
+#   iputils arping 종료코드: 0=응답 없음 / 1=응답 있음 / 그 외=실행 실패(권한·인터페이스)
+#   종료코드만 믿지 않고 응답 MAC 을 파싱해 이 노드 자신의 MAC 은 뺀다.
+#   반환: 0=충돌 없음  1=충돌(VIP_CONFLICT_MAC 에 상대 MAC)  2=확인 불가
+VIP_CONFLICT_MAC=""
+vip_conflict() {
+    VIP_CONFLICT_MAC=""
+    [[ "${VIP_DAD:-y}" == "y" ]] || return 0
+    local dev own out rc macs
+    dev=$(vip_iface); [[ -z "${dev}" ]] && return 2
+    own=$(tr 'A-F' 'a-f' < "/sys/class/net/${dev}/address" 2>/dev/null)
+    out=$(sudo -n arping -D -c 2 -w 3 -I "${dev}" "${VIP}" 2>&1); rc=$?
+    macs=$(grep -oiE 'reply from [0-9.]+ \[[0-9a-f:]{17}\]' <<< "${out}" | grep -oiE '[0-9a-f]{2}(:[0-9a-f]{2}){5}' \
+           | tr 'A-F' 'a-f' | grep -vxF "${own:-none}" | sort -u | paste -sd, -)
+    if [[ -n "${macs}" ]]; then VIP_CONFLICT_MAC="${macs}"; return 1; fi
+    [[ ${rc} -eq 0 || ${rc} -eq 1 ]] && return 0      # rc=1 인데 응답이 자기 MAC 뿐 → 충돌 아님
+    return 2
+}
+
+# 같은 클러스터의 다른 노드가 전부 "리더 아님(503)" 이라고 답하면 0
+#   (이 노드 Patroni 가 아는 멤버 목록 /cluster → 각 멤버 REST /primary)
+#   하나라도 200 이거나 무응답 / 멤버 목록을 못 얻으면 1 = 리더 여부를 확정할 수 없음
+peers_not_leader() {
+    local urls u c n=0
+    urls=$(curl -s --max-time 3 "http://${NODE_HOST}:${PATRONI_API_PORT}/cluster" 2>/dev/null | python3 -c '
+import sys, json
+try:
+    for m in json.load(sys.stdin).get("members", []):
+        if m.get("name") != sys.argv[1] and m.get("api_url"):
+            print(m["api_url"].rsplit("/", 1)[0] + "/primary")
+except Exception:
+    pass' "${NODE_NAME}" 2>/dev/null)
+    for u in ${urls}; do
+        c=$(curl -s -o /dev/null -w '%{http_code}' --max-time 3 "${u}" 2>/dev/null)
+        [[ "${c}" == "503" ]] || return 1
+        n=$((n + 1))
+    done
+    [[ ${n} -gt 0 ]]
+}
+
+# 알림: vip.log + syslog(logger, 태그 pgvip) + pgmon notify.sh(PGMON_HOME 지정 시)
+#   + 마커 파일 → etcd 서버 vip_watch 가 SSH 로 읽어 pgmon 채널로 알림
+#   같은 상태·같은 MAC 은 10분에 한 번만 (계속 겹쳐 있으면 20초마다 알림 폭주 방지)
+CONFLICT_F="${LOG%/*}/.pgvip_${CLUSTER_NAME}.conflict"
+vip_alert() {   # vip_alert <severity WARN|CRIT> <state> <message>
+    local now prev_t prev_s prev_m
+    now=$(date +%s)
+    if [[ -f "${CONFLICT_F}" ]]; then
+        IFS='|' read -r prev_t prev_s prev_m _ < "${CONFLICT_F}"
+        if [[ "${prev_s}" == "$2" && "${prev_m}" == "${VIP_CONFLICT_MAC}" && $(( now - ${prev_t:-0} )) -lt 600 ]]; then
+            log "($2 계속 — 알림은 10분 간격) $3"; return 0
+        fi
+    fi
+    echo "${now}|$2|${VIP_CONFLICT_MAC}|$1|$3" > "${CONFLICT_F}"
+    log "ALERT [$1] $2: $3"
+    logger -t pgvip -p daemon.warning "[${CLUSTER_NAME}/${NODE_NAME}] [$1] $2: $3" 2>/dev/null || true
+    if [[ -n "${PGMON_HOME:-}" && -f "${PGMON_HOME}/lib/notify.sh" ]]; then
+        # shellcheck source=/dev/null
+        ( source "${PGMON_HOME}/lib/notify.sh" && \
+          notify_alert FIRED "${CLUSTER_NAME}" "$1" "vip_state" "$2" "OK" "[${NODE_NAME}] $3" ) >/dev/null 2>&1 || true
+    fi
+    return 0
+}
 VIPCOMMON
 }
 
@@ -93,25 +167,61 @@ VIPCB
 
 _vip_check_body() {
 cat <<'VIPCHK'
-# 사용법: bash vip_check.sh [--once]   (cron 은 인자 없이 → 20초 간격 3회)
+# 사용법: bash vip_check.sh [--once]   (cron 은 인자 없이 → 20초 간격 3회 / systemd timer 는 --once)
+#
+#  판단 (REST /primary 코드 + VIP 중복 감지)
+#   200(리더)  VIP 있음 + 다른 MAC 응답 → 다른 노드가 전부 503 이면 유지 + GARP 재전송 + 알림
+#                                         아니면(확정 불가) 즉시 제거 + 알림
+#              VIP 없음                 → 다른 MAC 응답이 있으면 위와 같은 기준으로 추가 / 보류
+#   503        VIP 있음 → 즉시 제거 (기존)
+#   무응답     VIP 있음 + 다른 MAC 응답 → 즉시 제거 + 알림 (멈췄다 깨어난 구 Primary)
+#              VIP 있음 → 연속 2회일 때 제거 (기존)
+#  반환 2 = 중복으로 VIP 를 내려놓음/보류 → 5초 뒤 한 번 더 확인
+DAD_ERR_F="${LOG%/*}/.pgvip_${CLUSTER_NAME}.daderr"
+dad_unknown() {   # arping 확인 불가 — 1시간에 한 번만 로그
+    if [[ ! -f "${DAD_ERR_F}" || -n "$(find "${DAD_ERR_F}" -mmin +60 2>/dev/null)" ]]; then
+        touch "${DAD_ERR_F}"
+        log "check: VIP 중복 확인 불가 (sudo -n arping -D 실패 — iputils arping / sudo 권한 확인). 기존 판단만 사용"
+    fi
+}
 reconcile() {
-    local code
+    local code dad ret=0
     code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 3 "http://${NODE_HOST}:${PATRONI_API_PORT}/primary" 2>/dev/null)
     vip_lock || return 0
     local failf="${LOG%/*}/.pgvip_${CLUSTER_NAME}.apifail" fails=0
     if [[ "${code}" == "200" ]]; then
         rm -f "${failf}"
-        vip_present || vip_add "check: Patroni 리더인데 VIP 없음"
+        vip_conflict; dad=$?
+        [[ ${dad} -eq 2 ]] && dad_unknown
+        if [[ ${dad} -eq 1 ]]; then
+            if peers_not_leader; then
+                # 다른 노드는 전부 리더가 아님 → 이 노드가 정상 리더. 상대(깨어난 노드 / 다른 장비)가 내려놓아야 함
+                if vip_present; then vip_garp; else vip_add "check: 리더 (다른 MAC 응답 중이지만 피어는 전부 리더 아님)"; fi
+                vip_alert CRIT "VIP_CONFLICT" "리더인데 다른 MAC(${VIP_CONFLICT_MAC}) 이 ${VIP} 에 응답 — 다른 노드는 리더 아님 → VIP 유지 + GARP 재전송. 그 MAC 의 장비가 VIP 를 놓는지 확인"
+            else
+                vip_present && vip_del "check: VIP 중복 — 다른 MAC(${VIP_CONFLICT_MAC}) 응답, 리더 확정 불가"
+                vip_alert CRIT "VIP_CONFLICT" "다른 MAC(${VIP_CONFLICT_MAC}) 이 ${VIP} 에 응답 + 다른 노드 리더 여부 확정 불가 → VIP 제거/추가 보류"
+                ret=2
+            fi
+        else
+            vip_present || vip_add "check: Patroni 리더인데 VIP 없음"
+        fi
     elif [[ "${code}" == "503" ]]; then
         rm -f "${failf}"
         vip_present && vip_del "check: 리더 아님 (REST /primary=503)"
     else
         # REST 무응답: 순간 지연일 수 있으므로 연속 2회(약 20초 이상)일 때만 제거.
         # (Patroni 가 죽으면 leader key 만료 후 상대 노드가 승격하므로 여기서 VIP 를 놓아야 중복이 없다)
+        # 단, 다른 MAC 이 같은 VIP 에 응답하면 (멈췄다 깨어난 직후 등) 기다리지 않고 바로 제거.
         fails=$(( $(cat "${failf}" 2>/dev/null || echo 0) + 1 ))
         echo "${fails}" > "${failf}"
         if vip_present; then
-            if [[ ${fails} -ge 2 ]]; then
+            vip_conflict; dad=$?
+            [[ ${dad} -eq 2 ]] && dad_unknown
+            if [[ ${dad} -eq 1 ]]; then
+                vip_del "check: REST 무응답 + VIP 중복(다른 MAC ${VIP_CONFLICT_MAC}) — 즉시 제거"
+                vip_alert CRIT "VIP_CONFLICT" "Patroni REST 무응답 상태에서 다른 MAC(${VIP_CONFLICT_MAC}) 이 ${VIP} 사용 중 → VIP 즉시 제거"
+            elif [[ ${fails} -ge 2 ]]; then
                 vip_del "check: Patroni REST 무응답 ${fails}회 (code=${code:-없음})"
             else
                 log "check: Patroni REST 무응답 1회 — 다음 확인까지 VIP 유지"
@@ -119,13 +229,17 @@ reconcile() {
         fi
     fi
     vip_unlock
-    return 0
+    return ${ret}
+}
+run_check() {   # 중복으로 내려놓았으면 5초 뒤 한 번 더 (상대가 내려놓았으면 리더가 다시 가져감)
+    reconcile && return 0
+    sleep 5; reconcile; return 0
 }
 if [[ "${1:-}" == "--once" ]]; then
-    reconcile
+    run_check
 else
     for _i in 1 2 3; do
-        reconcile
+        run_check
         [[ ${_i} -lt 3 ]] && sleep 20
     done
 fi
@@ -147,6 +261,8 @@ VIP_PREFIX="${HA_VIP_PREFIX}"
 VIP_IFACE="${HA_VIP_IFACE}"          # 비우면 NODE_IP 를 가진 인터페이스 자동 선택
 PATRONI_API_PORT="8008"
 LOG_PATH="${LOG_PATH}"
+VIP_DAD="y"                  # VIP 중복 감지 (arping -D). iputils arping 이 아니면 n
+PGMON_HOME=""                # 이 노드에 pgmon 이 있으면 경로 → pgmon 알림 채널로도 발송
 VIPCONF
 }
 
@@ -170,6 +286,9 @@ fn_vip_preflight() {
         if ! ssh ${SSH_OPTS} "${_h}" "command -v ip >/dev/null && command -v arping >/dev/null && command -v curl >/dev/null && sudo -n true" >/dev/null 2>&1; then
             warn "[${_h}] ip / arping / curl 명령 또는 sudo NOPASSWD 확인 실패 (iputils, iproute, curl 패키지)"
             _fail=1
+        elif ! ssh ${SSH_OPTS} "${_h}" "arping -V 2>&1 | grep -qi iputils" >/dev/null 2>&1; then
+            # EPEL 의 arping(Habets) 은 -D 의미가 달라 VIP 중복 감지가 동작하지 않음
+            warn "[${_h}] arping 이 iputils 가 아닙니다 — VIP 중복 감지(arping -D) 불가. iputils 의 arping 사용 권장"
         fi
     done
     [[ ${_fail} -eq 0 ]] && info "VIP 사전 점검 완료 (${HA_VIP}/${HA_VIP_PREFIX})"
@@ -253,12 +372,28 @@ alert() {   # alert <FIRED|RESOLVED> <severity> <state> <message>
 # 노드 1개 상태: REST 리더 여부 / VIP 보유 여부
 # 출력: "<name> <code> <vip: y|n|?>"
 probe() {
-    local name host code has
+    local name host code has out
     IFS='|' read -r name host _ <<< "$1"
     code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 3 "http://${host}:${PATRONI_API_PORT}/primary" 2>/dev/null)
-    ssh ${SSH_OPTS} "${host}" "ip -o -4 addr show | grep -q 'inet ${VIP}/'" 2>/dev/null
-    case $? in 0) has=y ;; 1) has=n ;; *) has='?' ;; esac
+    # 1줄: VIP 보유 y/n  2줄: 노드 vip_check 가 남긴 VIP 중복 마커 (있으면)
+    out=$(ssh ${SSH_OPTS} "${host}" "if ip -o -4 addr show | grep -q 'inet ${VIP}/'; then echo y; else echo n; fi; cat '${NODE_CONFLICT}' 2>/dev/null" 2>/dev/null)
+    has=$(head -1 <<< "${out}")
+    [[ "${has}" == "y" || "${has}" == "n" ]] || has='?'
+    [[ "${has}" != '?' ]] && conflict_seen "${name}" "${host}" "$(sed -n 2p <<< "${out}")" >/dev/null 2>&1
     echo "${name} ${code:-000} ${has}"
+}
+
+# 노드 vip_check 가 VIP 중복(다른 MAC)을 감지해 남긴 마커 → 새 것만 바로 알림 (2회 확인 없이)
+#   마커: "<epoch>|<state>|<상대 MAC>|<severity>|<메시지>"
+conflict_seen() {   # conflict_seen <name> <host> <마커 줄>
+    [[ -n "$3" ]] || return 0
+    local t st mac sev m seen_f="${WATCH_HOME}/.vip_watch_${CLUSTER_NAME}.conflict.$1" last=""
+    IFS='|' read -r t st mac sev m <<< "$3"
+    [[ "${t}" =~ ^[0-9]+$ ]] || return 0
+    [[ -f "${seen_f}" ]] && last=$(cat "${seen_f}")
+    [[ "${t}" == "${last}" ]] && return 0
+    echo "${t}" > "${seen_f}"
+    alert FIRED "${sev:-CRIT}" "${st:-VIP_CONFLICT}" "$1($2) $(date -d "@${t}" '+%H:%M:%S' 2>/dev/null) ${m}"
 }
 
 fix_node() {   # fix_node <name> <사유>
@@ -359,6 +494,7 @@ fn_deploy_vip_watch() {
         echo "NODES=(\"primary|${HA_PRIMARY_HOST}|${HA_PRIMARY_IP}\" \"standby|${HA_STANDBY_HOST}|${HA_STANDBY_IP}\")"
         echo 'PATRONI_API_PORT="8008"'
         echo "NODE_CHECK=\"${ENGINE_PATH}/etc/patroni/vip_check.sh\""
+        echo "NODE_CONFLICT=\"${LOG_PATH}/.pgvip_${CLUSTER_NAME}.conflict\"   # 노드 vip_check 의 VIP 중복 마커"
         # ControlMaster: 20초마다 SSH 핸드셰이크를 새로 하지 않도록 연결 재사용
         echo "SSH_OPTS=\"-o BatchMode=yes -o ConnectTimeout=3 -o StrictHostKeyChecking=accept-new -p ${HA_SSH_PORT:-22} -o ControlMaster=auto -o ControlPersist=120 -o ControlPath=${VIP_WATCH_HOME}/.ssh-%r@%h:%p\""
         echo "WATCH_HOME=\"${VIP_WATCH_HOME}\""

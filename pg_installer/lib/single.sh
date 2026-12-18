@@ -19,6 +19,7 @@
     fn_build_pg_local "${CPU_CORES}"
     fn_build_extensions_local "${CPU_CORES}"
     fn_build_pgbackrest_local "${CPU_CORES}"
+    fn_build_pgbouncer_local "${CPU_CORES}"     # 항상 포함, 서비스는 기본 비활성
 
     # 환경변수 설정
     POSTGRESRC="${HOME_DIR}/.postgresrc"
@@ -109,3 +110,6 @@ PGSCHEMA
 
     # ── pgBackRest (백업 방식 = pgbackrest 일 때) ──
     fn_pgbr_single_setup
+
+    # ── pgbouncer: 서비스 등록(disabled) + pgbouncer_setup.sh / PGBOUNCER_USE=y 면 켬 ──
+    fn_pgb_single_setup
