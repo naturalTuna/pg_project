@@ -106,8 +106,10 @@ pgmon `3) Statement` 에서 `t` → 번호를 고르면 pg_tune 이 바로 튜�
 | 패키징 | 받은 PG 소스의 `configure` 를 읽어 지원 기능(lz4/zstd/uuid/systemd/io_uring)만 켜고 그에 맞는 -devel rpm 만 받음. extension 은 GitHub 최신 정식 태그(메이저 전용 태그 자동). `BUILD_LOCK.txt` 로 재현, `--verify` 로 시험 빌드 | 설치가이드 4 |
 | 설치 | 소스 빌드 + contrib + extension(PGXS), CPU/MEM 기준 `postgresql.conf`, data-checksums, `pg_stat_statements` 기본, `~/.postgresrc` | 설치가이드 6·7 |
 | HA | etcd(1/3-node) + Patroni, REST 로 Leader/Replica 확인하며 단계 진행, archive 설정을 DCS 에 넣어 첫 기동부터 아카이브 | 아키텍처 4~6 |
-| 안전장치 | watchdog(softdog) / failsafe_mode / synchronous_mode 를 설치 때 선택 | 아키텍처 7, 운영가이드 5 |
-| VIP | Patroni callback(즉시) + vip_check(20초 보정) + vip_watch(etcd 서버 감시·알림) | 아키텍처 8, 운영가이드 4 |
+| 안전장치 | watchdog(softdog) / failsafe_mode / synchronous_mode / ttl(`HA_TTL`, 불안정한 VM 은 45~60) 을 설치 때 선택 | 아키텍처 7, 운영가이드 5 |
+| VIP | Patroni callback(즉시) + vip_check(20초 보정, `arping -D` 로 VIP 중복 MAC 감지 → 즉시 정리 + 알림) + vip_watch(etcd 서버 감시·알림). systemd timer 로 주기 단축 가능 | 아키텍처 8, 운영가이드 4 |
+| 재부팅 알림 | etcd 서버 `node_watch.sh` — 노드 boot_id 변화로 재부팅 감지(`NODE_REBOOTED`, 직전 역할·watchdog 힌트) | 운영가이드 5-5 |
+| pgbouncer | 항상 포함, 기본 비활성(`PGBOUNCER_USE=n`). 켜면 scram auth_query 설정 생성 + VIP:6432 + 서비스 enable (`pgbouncer_setup.sh enable/disable/status`) | 운영가이드 12 |
 | 백업 | basebackup: 백업 + WAL 정리 + `pitr_restore.sh` / pgBackRest: full·diff·보관 정책·`pgbr_restore.sh`, HA 저장소 = etcd 서버 | 아키텍처 9, 운영가이드 6 |
 | 노드 추가 | `add_node.sh` — A) 3-node (failover 후보 선택) / B) DR standby cluster | 운영가이드 5-4 |
 | 테스트 | `ha_test.sh` T0~T7 자동 + 리포트, `pgmon_check.sh` C1~C7 | 설치가이드 10 |
@@ -161,6 +163,7 @@ postgresql/
 │   ├── postgresql-<버전>.tar.gz   build_features.txt
 │   ├── extensions/         hypopg · pg_hint_plan · pgvector + 카탈로그
 │   ├── pgbackrest/         pgBackRest 소스 + meson/ninja 휠
+│   ├── pgbouncer/          pgbouncer 릴리스 소스 (설치 시 빌드, 서비스 기본 비활성)
 │   └── etcd-*.tar.gz  patroni_pkgs.tar.gz   (ha)
 ├── monitoring/pgmon/
 └── tools/pg_tune/
@@ -211,6 +214,9 @@ PG_BIN=... ETCD_BIN=/path/etcd bash pg_installer/tests/test_ha_patroni.sh       
 PG_BIN=... bash pg_installer/tests/test_hba_migrate.sh                             # 예전 설치본 trust → scram 전환
 bash pg_installer/tests/test_checksums.sh                                          # 무결성 검증 (네트워크 불필요)
 PGHOST=... PGUSER=postgres bash pg_mon/tests/test_pgmon_inputs.sh                  # pgmon 입력값 / webhook
+PG_BIN=... PGB_TARBALL=/path/pgbouncer-x.y.z.tar.gz bash pg_installer/tests/test_pgbouncer.sh  # pgbouncer 빌드 → 기본 비활성 → enable → scram 접속 → disable
+bash pg_installer/tests/test_node_watch.sh                                         # 재부팅 감지 (ssh/curl 대역)
+sudo bash pg_installer/tests/test_vip_dad.sh                                       # VIP 중복 감지 (netns 로 같은 L2 노드 2대, root 필요)
 ```
 
 ## 검증 상태
@@ -222,7 +228,8 @@ PGHOST=... PGUSER=postgres bash pg_mon/tests/test_pgmon_inputs.sh               
 | pgBackRest HA (etcd 서버 저장소), etcd 서버 single PG 보호 | 로컬 시뮬레이션 확인, **실서버 미검증** |
 | watchdog 리부트(T7), 전원 OFF, 전체 재부팅, HA PITR | 실서버 확인 필요 |
 | PG 마이너 업그레이드 | 자동화 안 됨 (운영가이드 11-2 수동 절차) |
-| scram 인증 / REST 인증 / .pgpass (이번 변경) | 로컬 테스트 (PG16 + Patroni 4.1 + etcd 3.5, 위 테스트 스크립트), **실서버 미검증** |
+| scram 인증 / REST 인증 / .pgpass | 로컬 테스트 (PG16 + Patroni 4.1 + etcd 3.5, 위 테스트 스크립트), **실서버 미검증** |
+| VIP 중복 감지 / 재부팅 알림 / pgbouncer (2026-12 추가) | 로컬 테스트 (netns 2노드 + iputils arping, pgbouncer 1.26.2 + PG16), **실서버 미검증** |
 
 ## License
 
