@@ -42,7 +42,7 @@ etcd3:
 
 bootstrap:
   dcs:
-    ttl: 30
+    ttl: ${HA_TTL:-30}             # 불안정한 VM 은 45~60 (watchdog 타임아웃 = ttl - safety_margin)
     loop_wait: 10
     retry_timeout: 10
     maximum_lag_on_failover: 1048576

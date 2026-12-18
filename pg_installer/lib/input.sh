@@ -220,7 +220,7 @@ fi
 HA_ETCD_HOST="" ; HA_PRIMARY_HOST="" ; HA_STANDBY_HOST=""
 HA_SSH_PORT="" ; CLUSTER_NAME="" ; ETCD_NODES=1
 HA_VIP_USE="n" ; HA_VIP="" ; HA_VIP_PREFIX="24" ; HA_VIP_IFACE=""
-HA_WATCHDOG="automatic" ; HA_FAILSAFE="y" ; HA_SYNC_MODE="n"
+HA_WATCHDOG="automatic" ; HA_FAILSAFE="y" ; HA_SYNC_MODE="n" ; HA_TTL="30" ; HA_NODE_WATCH="y"
 REPL_USER_HA="" ; REPL_PASS_HA=""
 PRI_CPU="" ; PRI_MEM_GB=""
 SBY_CPU="" ; SBY_MEM_GB=""
@@ -287,6 +287,15 @@ if [[ "${INSTALL_MODE}" == "ha" ]]; then
     read -rp "  synchronous_mode (데이터 유실 0, 커밋 지연 증가) [y/N]: " HA_SYNC_MODE
     HA_SYNC_MODE="${HA_SYNC_MODE:-n}"; HA_SYNC_MODE="${HA_SYNC_MODE,,}"; HA_SYNC_MODE="${HA_SYNC_MODE:0:1}"
     [[ "${HA_SYNC_MODE}" == "y" ]] || HA_SYNC_MODE="n"
+    # ttl: leader key 유효 시간. 불안정한 VM(soft lockup 이력)은 watchdog 을 끄지 말고 45~60 으로 올린다.
+    #      일시 멈춤에 덜 민감해지는 대신 failover 가 그만큼 늦어짐. watchdog 타임아웃 = ttl - 5
+    read -rp "  Patroni ttl 초 (불안정한 VM 이면 45~60, failover 가 그만큼 늦어짐) [30]: " HA_TTL
+    HA_TTL="${HA_TTL:-30}"
+    [[ "${HA_TTL}" =~ ^[0-9]+$ && ${HA_TTL} -ge 30 && ${HA_TTL} -le 120 ]] \
+        || error "ttl 은 30~120 사이 정수 (loop_wait 10 + retry_timeout 10 x2 = 30 이 최소): ${HA_TTL}"
+    read -rp "  노드 재부팅 감지 알림 (etcd 서버 cron, node_watch.sh) [Y/n]: " HA_NODE_WATCH
+    HA_NODE_WATCH="${HA_NODE_WATCH:-y}"; HA_NODE_WATCH="${HA_NODE_WATCH,,}"; HA_NODE_WATCH="${HA_NODE_WATCH:0:1}"
+    [[ "${HA_NODE_WATCH}" == "n" ]] || HA_NODE_WATCH="y"
 
     read -rp "  PostgreSQL Port [5432]: " PG_PORT
     PG_PORT="${PG_PORT:-5432}"
@@ -522,6 +531,24 @@ PATRONI_API_PASS=$(fn_gen_password)
 [[ "${INSTALL_MODE}" == "single" && -z "${PG_PORT}" ]] && PG_PORT="5432"
 
 # ============================================================
+#  pgbouncer (커넥션 풀러) — 설치는 항상, 서비스는 기본 비활성
+#    y 면 설치 때 설정 생성 + (HA) VIP 로 접속 + 서비스 enable/start
+#    n 이어도 나중에 pgbouncer_setup.sh enable 로 켤 수 있음
+# ============================================================
+PGBOUNCER_USE="n" ; PGBOUNCER_PORT="6432"
+if ls "${INSTALLER_DIR}"/pgbouncer/pgbouncer-*.tar.gz &>/dev/null; then
+    read -rp "  pgbouncer 켜기 (설치는 항상 / 기본 비활성, y 면 설정 생성 + 서비스 enable) [y/N]: " PGBOUNCER_USE
+    PGBOUNCER_USE="${PGBOUNCER_USE:-n}"; PGBOUNCER_USE="${PGBOUNCER_USE,,}"; PGBOUNCER_USE="${PGBOUNCER_USE:0:1}"
+    [[ "${PGBOUNCER_USE}" == "y" ]] || PGBOUNCER_USE="n"
+    read -rp "  pgbouncer 포트 [6432]: " PGBOUNCER_PORT
+    PGBOUNCER_PORT="${PGBOUNCER_PORT:-6432}"
+    [[ "${PGBOUNCER_PORT}" =~ ^[0-9]+$ && ${PGBOUNCER_PORT} -ge 1024 && ${PGBOUNCER_PORT} -le 65535 && "${PGBOUNCER_PORT}" != "${PG_PORT}" ]] \
+        || error "pgbouncer 포트는 1024~65535, PostgreSQL 포트와 달라야 합니다: ${PGBOUNCER_PORT}"
+else
+    warn "pgbouncer 소스가 없어 pgbouncer 는 설치하지 않습니다 (installer/pgbouncer/ — pg_download.sh 로 다시 받으면 포함)"
+fi
+
+# ============================================================
 #  설정 확인 출력
 # ============================================================
 echo ""
@@ -539,7 +566,9 @@ echo -e "${BOLD}  ║${NC}  etcd 서버  : ${HA_ETCD_HOST}  (etcd ${ETCD_NODES}�
 [[ "${HA_VIP_USE}" == "y" ]] && \
 echo -e "${BOLD}  ║${NC}  VIP        : ${HA_VIP}/${HA_VIP_PREFIX}  (인터페이스: ${HA_VIP_IFACE:-자동})"
 [[ "${INSTALL_MODE}" == "ha" ]] && \
-echo -e "${BOLD}  ║${NC}  안전장치   : watchdog=${HA_WATCHDOG} failsafe=${HA_FAILSAFE} sync=${HA_SYNC_MODE}"
+echo -e "${BOLD}  ║${NC}  안전장치   : watchdog=${HA_WATCHDOG} failsafe=${HA_FAILSAFE} sync=${HA_SYNC_MODE} ttl=${HA_TTL}s"
+[[ "${INSTALL_MODE}" == "ha" ]] && \
+echo -e "${BOLD}  ║${NC}  재부팅감시 : $([[ ${HA_NODE_WATCH} == y ]] && echo "사용 (etcd 서버 ~/pgha/node_watch.sh)" || echo "사용 안 함")"
 echo -e "${BOLD}  ║${NC}  Primary    : ${HA_PRIMARY_HOST}  (CPU:${PRI_CPU} / MEM:${PRI_MEM_GB}GB)"
 echo -e "${BOLD}  ║${NC}  Standby    : ${HA_STANDBY_HOST}  (CPU:${SBY_CPU} / MEM:${SBY_MEM_GB}GB)"
 echo -e "${BOLD}  ║${NC}  SSH Port   : ${HA_SSH_PORT}"
@@ -559,6 +588,9 @@ echo -e "${BOLD}  ║${NC}  저장소     : $([[ ${INSTALL_MODE} == ha ]] && ech
 echo -e "${BOLD}  ║${NC}  Archive    : $([[ ${PGBR_ARCHIVE} == y ]] && echo 'archive-push → 저장소' || echo '사용 안 함')"
 [[ "${PGBR_BACKUP}" == "y" ]] && \
 echo -e "${BOLD}  ║${NC}  백업 크론  : full '${PGBR_FULL_CRON}'${PGBR_DIFF_CRON:+ / diff '${PGBR_DIFF_CRON}'}  보관 full ${PGBR_KEEP_FULL}개"
+fi
+if ls "${INSTALLER_DIR}"/pgbouncer/pgbouncer-*.tar.gz &>/dev/null; then
+echo -e "${BOLD}  ║${NC}  pgbouncer  : $([[ ${PGBOUNCER_USE} == y ]] && echo "켜기 — 포트 ${PGBOUNCER_PORT}$([[ ${INSTALL_MODE} == ha && ${HA_VIP_USE} == y ]] && echo ", 앱은 ${HA_VIP}:${PGBOUNCER_PORT}")" || echo "설치만 (비활성, 나중에 pgbouncer_setup.sh enable)")"
 fi
 echo -e "${BOLD}  ╚══════════════════════════════════════════════╝${NC}"
 echo ""

@@ -14,6 +14,10 @@ ok()  { echo "  [PASS] $1"; pass=$((pass+1)); }
 bad() { echo "  [FAIL] $1"; fail=$((fail+1)); }
 
 source "$HERE/lib/common.sh"
+# pgbouncer 소스가 없는 패키지 → 빌드 건너뜀 / 서비스·setup 도 생략되는 경로 확인
+INSTALLER_DIR="$W/installer"
+# shellcheck source=../lib/pgbouncer.sh
+source "$HERE/lib/pgbouncer.sh"
 # ── 설치 입력값 (input.sh 대신) ──
 ENGINE_PATH="$W/engine"; mkdir -p "$ENGINE_PATH"; ln -s "$PG_BIN" "$ENGINE_PATH/bin"
 DATA_PATH="$W/data"; LOG_PATH="$W/log"; mkdir -p "$LOG_PATH"; HOME_DIR="$HOME"
@@ -53,4 +57,5 @@ $PG_BIN/pg_basebackup -h 127.0.0.1 -p $PG_PORT -U replicator -D "$W/bk" -Ft -X n
 # 6) 서버 로그에 복제 유저 비번 평문 없음
 grep -rq "$REPL_PASS" "$LOG_PATH" "$DATA_PATH/log" 2>/dev/null && bad "로그에 비번 평문" || ok "로그에 비번 평문 없음"
 grep -q "$SU_PASS" "$W/install.out" && bad "설치 출력에 비번" || ok "설치 출력에 비번 없음"
+grep -q "pgbouncer 소스가 없어 건너뜁니다" "$W/install.out" && ok "pgbouncer 소스 없음 → 건너뛰고 설치 계속" || bad "pgbouncer 없는 경로"
 echo "결과: PASS $pass / FAIL $fail"; [[ $fail -eq 0 ]]

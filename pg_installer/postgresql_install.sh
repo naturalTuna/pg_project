@@ -25,11 +25,13 @@ set -e
 #    backup.sh  백업 / WAL 정리 / 복구 스크립트 배포 (basebackup)
 #    pgbackrest.sh  pgBackRest 빌드 / 설정 / 크론 / 복구 스크립트
 #    vip.sh     HA VIP (Patroni callback + 보정 cron + etcd 서버 감시자)
-#    ha_safety.sh  HA 안전장치 (watchdog / failsafe_mode / synchronous_mode)
+#    ha_safety.sh  HA 안전장치 (watchdog / failsafe_mode / synchronous_mode / ttl)
+#    node_watch.sh HA 노드 재부팅 감지 알림 (etcd 서버 cron)
+#    pgbouncer.sh  pgbouncer 빌드 / 서비스(기본 비활성) / pgbouncer_setup.sh
 #    single.sh  single 모드 설치
 #    ha.sh      ha 모드 설치 (etcd + Patroni)
 INSTALL_LIB="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib"
-for _m in common pgbackrest input backup vip ha_safety patroni_common single ha; do
+for _m in common pgbackrest input backup vip ha_safety node_watch pgbouncer patroni_common single ha; do
     [[ -f "${INSTALL_LIB}/${_m}.sh" ]] || { echo "lib/${_m}.sh 가 없습니다 (${INSTALL_LIB}). 패키지를 다시 확인하세요."; exit 1; }
 done
 
@@ -45,6 +47,10 @@ source "${INSTALL_LIB}/backup.sh"
 source "${INSTALL_LIB}/vip.sh"
 # shellcheck source=lib/ha_safety.sh
 source "${INSTALL_LIB}/ha_safety.sh"
+# shellcheck source=lib/node_watch.sh
+source "${INSTALL_LIB}/node_watch.sh"
+# shellcheck source=lib/pgbouncer.sh
+source "${INSTALL_LIB}/pgbouncer.sh"
 # shellcheck source=lib/patroni_common.sh
 source "${INSTALL_LIB}/patroni_common.sh"
 

@@ -307,6 +307,8 @@ RETCD
     fn_build_extensions_local "${LOCAL_CPU}"
     # pgBackRest 도 엔진 경로(etc/backup/pgbackrest)에 빌드 → 엔진과 같이 DB 노드로 복사됨
     fn_build_pgbackrest_local "${LOCAL_CPU}"
+    # pgbouncer 도 엔진 경로(pgbouncer/)에 빌드 → 엔진과 같이 DB 노드로 복사 (서비스는 기본 비활성)
+    fn_build_pgbouncer_local "${LOCAL_CPU}"
 
     # ──────────────────────────────────────────────────────────
     #  PHASE 3. Primary DB 서버 구성 (원격)
@@ -673,6 +675,10 @@ SAPPLY_CONF
     fn_vip_verify
     fn_deploy_vip_watch
     [[ "${HA_VIP_USE}" == "y" ]] && bash "${HOME_DIR}/pgvip/vip_watch.sh" --once | sed 's/^/  [vip_watch] /'
+    # 노드 재부팅 감지 (VIP 와 무관, etcd 서버 cron)
+    fn_deploy_node_watch
+    # pgbouncer: 각 DB 노드 서비스 등록(disabled) + etcd 서버 ~/pgha/pgbouncer_setup.sh / PGBOUNCER_USE=y 면 켬
+    fn_pgb_ha_setup
 
     # ── 백업 스크립트 배포 ───────────────────────────────────
     fn_deploy_backup
@@ -719,6 +725,16 @@ SAPPLY_CONF
     echo -e "${BOLD}  ║${NC}  VIP       : ${HA_VIP}:${PG_PORT}  ← 앱은 이 주소로 접속 (로그: ${LOG_PATH}/vip.log)"
     [[ "${HA_VIP_USE}" == "y" ]] && \
     echo -e "${BOLD}  ║${NC}  VIP 감시  : ${HOME_DIR}/pgvip/vip_watch.sh (이 서버, 로그 vip_watch.log)"
+    [[ "${HA_NODE_WATCH:-y}" == "y" ]] && \
+    echo -e "${BOLD}  ║${NC}  재부팅감시: ${HOME_DIR}/pgha/node_watch.sh (이 서버, 로그 node_watch.log)"
+    if [[ -f "${HOME_DIR}/pgha/pgbouncer_setup.sh" ]]; then
+        if [[ "${PGBOUNCER_USE:-n}" == "y" ]]; then
+            _pgb_addr="$([[ ${HA_VIP_USE} == y ]] && echo "${HA_VIP}" || echo "<Primary>"):${PGBOUNCER_PORT:-6432}"
+            echo -e "${BOLD}  ║${NC}  pgbouncer : 켜짐 → 앱은 ${_pgb_addr} (상태: bash ${HOME_DIR}/pgha/pgbouncer_setup.sh status)"
+        else
+            echo -e "${BOLD}  ║${NC}  pgbouncer : 설치됨(비활성) — 켜기: bash ${HOME_DIR}/pgha/pgbouncer_setup.sh enable"
+        fi
+    fi
     [[ -n "${BACKUP_HOST}" ]] && \
     echo -e "${BOLD}  ║${NC}  백업 서버 : ${BACKUP_HOST_LABEL} (${BACKUP_HOST})"
     fn_pgbr_on && \

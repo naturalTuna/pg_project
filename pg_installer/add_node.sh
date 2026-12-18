@@ -30,6 +30,8 @@ source "${INSTALL_LIB}/ha_safety.sh"
 source "${INSTALL_LIB}/patroni_common.sh"
 # shellcheck source=lib/pgbackrest.sh
 source "${INSTALL_LIB}/pgbackrest.sh"
+# shellcheck source=lib/pgbouncer.sh
+[[ -f "${INSTALL_LIB}/pgbouncer.sh" ]] && source "${INSTALL_LIB}/pgbouncer.sh"
 
 PATRONI_PKGS="${INSTALLER_DIR}/patroni_pkgs.tar.gz"
 PKG_DIR="${SCRIPT_DIR}/PKG"
@@ -401,6 +403,22 @@ RVIP
     fi
 else
     ssh ${SSH_OPTS} "${NEW_HOST}" "rm -f '${_cb_dir}/vip_callback.sh' '${_cb_dir}/vip_check.sh'" >> "${HA_LOG}" 2>&1 || true
+fi
+
+# 노드 재부팅 감시(node_watch) 대상에 추가 (VIP 와 무관)
+_nw="${HOME}/pgha/node_watch.sh"
+if [[ -f "${_nw}" ]] && ! grep -q "|${NEW_HOST}|" "${_nw}"; then
+    sed -i "s#^NODES=(\(.*\))#NODES=(\1 \"${NEW_NAME}|${NEW_HOST}|${NEW_IP}\")#" "${_nw}"
+    info "node_watch.sh 재부팅 감시 대상에 ${NEW_NAME} 추가"
+fi
+# pgbouncer: 엔진 복사로 바이너리가 왔으면 서비스 등록(disabled) + pgbouncer_setup.sh 대상에 추가
+if declare -F fn_pgb_install_unit_remote >/dev/null; then
+    fn_pgb_install_unit_remote "${NEW_HOST}"
+    _ps="${HOME}/pgha/pgbouncer_setup.sh"
+    if [[ -f "${_ps}" && "${ADD_MODE}" == "a" ]] && ! grep -q "\"${NEW_HOST}\"" "${_ps}"; then
+        sed -i "s#^NODES=(\(.*\))#NODES=(\1 \"${NEW_HOST}\")#" "${_ps}"
+        info "pgbouncer_setup.sh 대상에 ${NEW_HOST} 추가 (켜져 있으면: bash ${_ps} enable 다시 실행)"
+    fi
 fi
 
 # WAL 정리 cron (기존 노드와 동일)
