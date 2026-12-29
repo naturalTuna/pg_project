@@ -464,6 +464,7 @@ if command -v dnf &>/dev/null; then
     done
 fi
 
+PKG_EXPECT=0   # 받은 rpm 수 — 패키징 끝에서 그대로 남아 있는지 대조
 read -rp "  의존 패키지를 다운로드 하시겠습니까? [Y/n]: " DOWNLOAD_PKG
 DOWNLOAD_PKG="${DOWNLOAD_PKG:-y}"
 
@@ -475,8 +476,25 @@ fi
 case "${DOWNLOAD_PKG,,}" in
     y|yes)
         # dnf --downloaddir 는 상대 경로를 cwd 기준으로 보장하지 않으므로 절대 경로로 넘긴다
-        mkdir -p "${WORK_DIR}/PKG"
-        PKG_TMP="$(cd "${WORK_DIR}/PKG" && pwd)"
+        # dnf 는 받은 rpm 경로를 임시파일로 기록해 두고, 다음 dnf install 이 성공하면 지운다 (keepcache=0).
+        #   PKG 에 바로 받으면 --verify 의 dnf install 이 PKG 를 통째로 비우므로,
+        #   임시 폴더(.PKG_dl)에 받은 뒤 PKG 로 옮긴다. (naturalTuna)
+        mkdir -p "${WORK_DIR}/PKG" "${WORK_DIR}/.PKG_dl"
+        PKG_DIR="$(cd "${WORK_DIR}/PKG" && pwd)"
+        PKG_TMP="$(cd "${WORK_DIR}/.PKG_dl" && pwd)"
+        # 이전에 받은 rpm 은 임시 폴더로 옮겨 재사용 (이미 받은 파일은 dnf 가 건너뜀)
+        find "${PKG_DIR}" -maxdepth 1 -name '*.rpm' -exec mv -f -t "${PKG_TMP}" {} +
+
+        # 이미 설치된 패키지의 의존성은 dnf 가 받지 않는다 → 폐쇄망 서버에서 누락될 수 있음
+        _pre_inst=()
+        for _p in "${PKG_LIST[@]}"; do
+            if [[ "${_p}" == *-devel ]] && rpm -q "${_p}" &>/dev/null; then _pre_inst+=("${_p}"); fi
+        done
+        if [[ ${#_pre_inst[@]} -gt 0 ]]; then
+            warn "이 서버에 빌드 패키지 ${#_pre_inst[@]}개가 이미 설치돼 있습니다 — 그 의존 rpm 이 PKG 에서 빠질 수 있습니다."
+            warn "  폐쇄망 반입용은 OS 만 설치된 깨끗한 서버에서 받으세요."
+        fi
+
         info "의존 패키지를 다운로드합니다..."
         info "다운로드 로그 → ${PKG_LOG}"
         if [[ ${#_ENABLE_OPT[@]} -gt 0 ]]; then
@@ -505,7 +523,7 @@ case "${DOWNLOAD_PKG,,}" in
             "${PKG_LIST[@]}" >> "${PKG_LOG}" 2>&1 || true
 
         _pkg_count=$(find "${PKG_TMP}" -name "*.rpm" 2>/dev/null | wc -l)
-        info "rpm 파일 ${_pkg_count}개 다운로드 완료 → ${PKG_TMP}/"
+        info "rpm 파일 ${_pkg_count}개 다운로드 완료"
         if [[ ${_pkg_count} -eq 0 ]]; then
             warn "rpm 0개 — 저장소 접근 실패 또는 패키지명 오류 가능. ${PKG_LOG} 확인"
         fi
@@ -534,8 +552,11 @@ case "${DOWNLOAD_PKG,,}" in
             fi
         fi
         sudo chown -R "$(id -un):$(id -gn)" "${PKG_TMP}" 2>/dev/null || true
-        _pkg_count=$(find "${PKG_TMP}" -name "*.rpm" 2>/dev/null | wc -l)
-        info "PKG 최종 rpm ${_pkg_count}개"
+        find "${PKG_TMP}" -maxdepth 1 -name '*.rpm' -exec mv -f -t "${PKG_DIR}" {} +
+        rm -rf "${PKG_TMP}"
+        _pkg_count=$(find "${PKG_DIR}" -name "*.rpm" 2>/dev/null | wc -l)
+        PKG_EXPECT=${_pkg_count}
+        info "PKG 최종 rpm ${_pkg_count}개 → ${PKG_DIR}/"
         ;;
     n|no)
         warn "패키지 다운로드를 건너뜁니다."
@@ -852,7 +873,9 @@ fn_verify() {
         local _bd
         _bd=$(mktemp -d)
         tar -xzf "${_pgb_src}" -C "${_bd}" --strip-components=1
-        if ( cd "${_bd}" && ./configure --with-openssl --without-cares --without-systemd && make ) >> "${VLOG}" 2>&1 \
+        # 1.25.0 부터 릴리스 tarball 에 man 페이지가 없어 make 가 pandoc 을 부른다 → 빈 파일로 대체
+        if ( cd "${_bd}" && touch doc/pgbouncer.1 doc/pgbouncer.5 && \
+             ./configure --with-openssl --without-cares --without-systemd && make ) >> "${VLOG}" 2>&1 \
              && "${_bd}/pgbouncer" --version >> "${VLOG}" 2>&1; then
             echo "  ✔ pgbouncer $(basename "${_pgb_src}" .tar.gz) 빌드 성공" >> "${REPORT}"
             info "  ✔ pgbouncer 빌드 성공"
@@ -1066,6 +1089,12 @@ if [[ "${DOWNLOAD_TUNE,,}" =~ ^(y|yes)$ ]]; then
     ( cd "${PG_TUNE_SRC}" && tar --exclude=__pycache__ --exclude=pgtune_log -cf - . ) | tar -xf - -C "${TUNE_DEST}"
     info "pg_tune 복사 완료 → ${TUNE_DEST}/"
     info "  pgmon Statement 화면 [t] 튜닝에서 자동으로 찾아 사용합니다."
+fi
+
+# ── PKG 의 rpm 이 받은 그대로 남아 있는지 확인 (사라진 채로 폐쇄망에 반입되는 것 방지) ──
+_pkg_now=$(find "${WORK_DIR}/PKG" -name '*.rpm' 2>/dev/null | wc -l)
+if [[ ${_pkg_now} -lt ${PKG_EXPECT} ]]; then
+    error "PKG 의 rpm 이 사라졌습니다 (받은 수 ${PKG_EXPECT} → 현재 ${_pkg_now}). 스크립트를 다시 실행하세요."
 fi
 
 # ============================================================
