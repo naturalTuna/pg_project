@@ -125,7 +125,7 @@
          sudo chown -R postgres:postgres /postgres /pgdata /pgbackup
          HA 는 etcd 서버 포함 3대 모두 (etcd 서버에서 빌드 + 로그 기록)
          pgBackRest(HA) 면 etcd 서버 /pgbackup 에 백업 들어갈 공간 확보
-   [ ] ko_KR.utf8 로케일 존재 확인 (locale -a | grep -i ko_KR)
+   [ ] (ko_KR.utf8 DB 를 쓸 때만) 로케일 존재 확인 (locale -a | grep -i ko_KR)
    [ ] crontab 사용 가능 (cronie) - 백업 / VIP / pgmon 크론
 
   [HA 추가]
@@ -211,7 +211,10 @@
     PostgreSQL Port            (5432)
     엔진 설치 경로              (/postgres)      -> /postgres/app
     Data 영역 경로              (/pgdata)        -> /pgdata/data, /pgdata/log
-    DB Locale                  (ko_KR.utf8)     -> 나중에 변경 불가 (재구축 필요)
+    DB Locale                  (C)              -> collate / ctype 공통, 만든 DB 는 변경 불가
+                                                   특정 DB 만 한글 로케일로 만들 때 (한글 pg_trgm 검색 등):
+                                                   CREATE DATABASE 이름 TEMPLATE template0
+                                                     LC_COLLATE 'C' LC_CTYPE 'ko_KR.utf8';
     백업 선택                  (basebackup)     pgbackrest / basebackup
     [basebackup]
     Archive 사용               (Y)  상위 경로 (/pgbackup) -> /pgbackup/arc

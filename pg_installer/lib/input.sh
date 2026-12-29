@@ -344,10 +344,12 @@ DATA_PATH="${DATA_BASE}/data"
 LOG_PATH="${DATA_BASE}/log"
 echo "  Log 경로 : ${LOG_PATH}"
 
-# DB 클러스터 Locale (initdb 시점에 고정되며 이후 변경하려면 재구축 필요)
-# 기본값은 ko_KR.utf8 이지만, 서버 환경에 맞게 직접 입력 가능
-read -rp "DB Locale 을 입력하세요 [ko_KR.utf8]: " PG_LOCALE
-PG_LOCALE="${PG_LOCALE:-ko_KR.utf8}"
+# DB 클러스터 Locale — collate / ctype 공통 (initdb 시점에 고정, 만든 DB 는 변경 불가)
+#   기본 C: 정렬·인덱스가 빠르고 LIKE 'abc%' 가 일반 인덱스를 타며, glibc 업그레이드에도 인덱스가 안전
+#   한글 pg_trgm 검색 등 ko_KR.utf8 이 필요한 DB 만 따로 생성:
+#     CREATE DATABASE 이름 TEMPLATE template0 LC_COLLATE 'C' LC_CTYPE 'ko_KR.utf8';
+read -rp "DB Locale 을 입력하세요 [C]: " PG_LOCALE
+PG_LOCALE="${PG_LOCALE:-C}"
 
 # ── 백업 방식 선택 ────────────────────────────────────────────
 #   basebackup : pg_basebackup + cp 아카이브 (기존 방식)
