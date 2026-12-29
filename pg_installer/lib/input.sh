@@ -542,7 +542,12 @@ if ls "${INSTALLER_DIR}"/pgbouncer/pgbouncer-*.tar.gz &>/dev/null; then
     read -rp "  pgbouncer 켜기 (설치는 항상 / 기본 비활성, y 면 설정 생성 + 서비스 enable) [y/N]: " PGBOUNCER_USE
     PGBOUNCER_USE="${PGBOUNCER_USE:-n}"; PGBOUNCER_USE="${PGBOUNCER_USE,,}"; PGBOUNCER_USE="${PGBOUNCER_USE:0:1}"
     [[ "${PGBOUNCER_USE}" == "y" ]] || PGBOUNCER_USE="n"
-    read -rp "  pgbouncer 포트 [6432]: " PGBOUNCER_PORT
+    # 끈 상태면 묻지 않는다 (응답 파일 값 또는 6432 를 저장해 두고 나중에 enable 때 사용)
+    if [[ "${PGBOUNCER_USE}" == "y" ]]; then
+        read -rp "  pgbouncer 포트 [6432]: " PGBOUNCER_PORT
+    else
+        PGBOUNCER_PORT="${CFG[PGBOUNCER_PORT]:-}"
+    fi
     PGBOUNCER_PORT="${PGBOUNCER_PORT:-6432}"
     [[ "${PGBOUNCER_PORT}" =~ ^[0-9]+$ && ${PGBOUNCER_PORT} -ge 1024 && ${PGBOUNCER_PORT} -le 65535 && "${PGBOUNCER_PORT}" != "${PG_PORT}" ]] \
         || error "pgbouncer 포트는 1024~65535, PostgreSQL 포트와 달라야 합니다: ${PGBOUNCER_PORT}"
