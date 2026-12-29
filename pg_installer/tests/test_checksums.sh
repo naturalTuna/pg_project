@@ -20,12 +20,12 @@ out=$( SKIP_UPSTREAM_SHA256=1 fn_verify_upstream_sha256 "$W/a.tar.gz" "" t ); [[
 LOCK[SHA256_EXT_x]="$H"; ( fn_check_lock_sha256 SHA256_EXT_x "$W/a.tar.gz" ) && ok "--lock 해시 일치" || bad "lock 일치"
 LOCK[SHA256_EXT_x]=00; out=$( fn_check_lock_sha256 SHA256_EXT_x "$W/a.tar.gz" ); [[ "$out" == *"태그 이동"* ]] && ok "--lock 해시 불일치 감지 (태그 이동/변조)" || bad "lock 불일치"
 # 설치 측 검증 블록
-mkdir -p "$W/pkg/installer"; echo pg > "$W/pkg/installer/postgresql-17.0.tar.gz"; echo l > "$W/pkg/lib.sh"
+mkdir -p "$W/pkg/installer"; echo pg > "$W/pkg/installer/postgresql-18.0.tar.gz"; echo l > "$W/pkg/lib.sh"
 ( cd "$W/pkg" && find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum ) > "$W/pkg/SHA256SUMS"
 blk=$(sed -n '/^# 반입 패키지 무결성/,/^fi$/p' "$ROOT/pg_installer/lib/input.sh")
 GREEN=""; YELLOW=""; NC=""
 run_blk() { ( SCRIPT_DIR="$W/pkg"; eval "$blk" ) 2>&1; }
 [[ "$(run_blk)" == *"무결성 확인"* ]] && ok "설치 시작 검증 통과" || bad "검증 통과"
 rm "$W/pkg/lib.sh"; [[ "$(run_blk)" == *"무결성 확인"* ]] && ok "없는 파일은 건너뜀" || bad "ignore-missing"
-echo tampered >> "$W/pkg/installer/postgresql-17.0.tar.gz"; [[ "$(run_blk)" == *"변조 의심"* ]] && ok "바뀐 파일 감지 → 중단" || bad "변조 감지"
+echo tampered >> "$W/pkg/installer/postgresql-18.0.tar.gz"; [[ "$(run_blk)" == *"변조 의심"* ]] && ok "바뀐 파일 감지 → 중단" || bad "변조 감지"
 echo "결과: PASS $pass / FAIL $fail"; [[ $fail -eq 0 ]]

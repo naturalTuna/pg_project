@@ -208,8 +208,8 @@ postgresql/
 ## 테스트
 
 ```bash
-# 실제 PG16 바이너리로 (root 가 아닌 계정)
-PG_BIN=/usr/lib/postgresql/16/bin bash pg_installer/tests/test_single_auth.sh     # single 설치 인증 흐름
+# 실제 PG18 바이너리로 (root 가 아닌 계정)
+PG_BIN=/usr/lib/postgresql/18/bin bash pg_installer/tests/test_single_auth.sh     # single 설치 인증 흐름
 PG_BIN=... ETCD_BIN=/path/etcd bash pg_installer/tests/test_ha_patroni.sh          # etcd + Patroni 2노드 (생성된 patroni.yml 그대로)
 PG_BIN=... bash pg_installer/tests/test_hba_migrate.sh                             # 예전 설치본 trust → scram 전환
 bash pg_installer/tests/test_checksums.sh                                          # 무결성 검증 (네트워크 불필요)
@@ -228,8 +228,8 @@ sudo bash pg_installer/tests/test_vip_dad.sh                                    
 | pgBackRest HA (etcd 서버 저장소), etcd 서버 single PG 보호 | 로컬 시뮬레이션 확인, **실서버 미검증** |
 | watchdog 리부트(T7), 전원 OFF, 전체 재부팅, HA PITR | 실서버 확인 필요 |
 | PG 마이너 업그레이드 | 자동화 안 됨 (운영가이드 11-2 수동 절차) |
-| scram 인증 / REST 인증 / .pgpass | 로컬 테스트 (PG16 + Patroni 4.1 + etcd 3.5, 위 테스트 스크립트), **실서버 미검증** |
-| VIP 중복 감지 / 재부팅 알림 / pgbouncer (2026-12 추가) | 로컬 테스트 (netns 2노드 + iputils arping, pgbouncer 1.26.2 + PG16), **실서버 미검증** |
+| scram 인증 / REST 인증 / .pgpass | 로컬 테스트 (PG18.7 + Patroni 4.1 + etcd 3.5, 위 테스트 스크립트), **실서버 미검증** |
+| VIP 중복 감지 / 재부팅 알림 / pgbouncer (2026-12 추가) | 로컬 테스트 (netns 2노드 + iputils arping, pgbouncer 1.26.2 + PG18.7), **실서버 미검증** |
 
 ## License
 
