@@ -20,7 +20,7 @@
     9. 설치 후 확인
    10. 동작 테스트
    11. 설치 문제 해결 (실서버에서 겪은 것 포함)
-   12. 다시 설치할 때 (정리 방법)
+   12. 다시 설치할 때 / 삭제 (uninstall.sh)
 
 
 ================================================================================
@@ -40,6 +40,7 @@
     lib/single.sh, ha.sh     모드별 설치
   add_node.sh              HA 노드 추가 (A: 3-node / B: DR standby cluster)
   ha_test.sh               HA 동작 자동 테스트 + 리포트
+  uninstall.sh             삭제 (기본 --dry-run, 범위 옵션, HA 는 etcd 서버에서 전체)
   monitoring/pgmon         터미널 모니터링 (수집 데몬 + 알림), pgmon_check.sh 점검
   tools/pg_tune            규칙 기반 쿼리 튜너 (hypopg / pg_hint_plan 검증)
 
@@ -115,6 +116,8 @@
   [공통]
    [ ] 다운로드 서버 = 설치 서버와 같은 OS / 메이저 버전 (rpm, python 버전 일치)
    [ ] 실행 계정 생성 (예: postgres)  -  설치는 이 계정으로 실행
+         (postgresql_install.sh / add_node.sh / ha_test.sh / uninstall.sh 는 root 로 돌리면
+          안내를 출력하고 바로 멈춤. pg_download.sh 는 패키징만 하므로 root 로 돌려도 됨)
    [ ] 실행 계정 sudo NOPASSWD  (rpm 설치, systemd 등록, 디렉토리 생성)
          echo 'postgres ALL=(ALL) NOPASSWD: ALL' > /etc/sudoers.d/postgres
          chmod 440 /etc/sudoers.d/postgres
@@ -502,9 +505,44 @@
 
 
 ================================================================================
- 12. 다시 설치할 때 (정리 방법)
+ 12. 다시 설치할 때 / 삭제 (uninstall.sh)
 ================================================================================
 
+ 12-1. uninstall.sh  (설치 계정으로, root 아님)
+    실행 위치  single : 그 DB 서버          HA : etcd 서버 (SSH 로 모든 DB 노드까지)
+    설치 정보  ~/.pg_project/install.conf (설치 때 생성, uninstall.sh 사본도 같은 곳)
+               없으면(예전 설치본) ~/.postgresrc 로 추정 / HA 는 --hosts "db1 db2"
+
+    1) 미리보기 (기본, 아무것도 바꾸지 않음) — 항상 먼저
+       $ bash uninstall.sh                      (또는 bash ~/.pg_project/uninstall.sh)
+       노드별로 [정지] [제거] [삭제] [유지] [수정] 표시 + 디렉토리 용량
+    2) 실행
+       $ bash uninstall.sh --execute            엔진 / 서비스 / cron / 설정 / etcd
+       $ bash uninstall.sh --execute --purge-data
+                                                + 데이터 / 로그 / ~/.pgpass 설치 계정 줄
+       $ bash uninstall.sh --execute --purge-data --purge-backup
+                                                + 아카이브 / basebackup / dump / pgBackRest 저장소
+                                                  (클러스터 이름을 직접 입력해야 진행)
+       무인: -y  (--purge-backup 은 -y --confirm=<클러스터이름> 까지 있어야 진행)
+
+    순서 / 안전장치
+      - 시작 전 앱 접속 확인: 남아 있으면 아무것도 바꾸지 않고 멈춤 (--force 로 무시)
+      - cron 먼저 제거 (vip_check / vip_watch / node_watch / 백업이 중간에 다시 살리지 않게)
+      - pgbouncer → Patroni (Replica 먼저, Leader 마지막) → PostgreSQL 남았는지 확인
+        PostgreSQL 이 남으면 pg_ctl stop -m fast → -m immediate → 마지막에 남은 PID 만 kill -9
+        Patroni 는 systemctl stop 만 (kill -9 하면 watchdog 이 노드를 리부트할 수 있어 하지 않음)
+      - 정지가 확인 안 되면 그 자리에서 멈춤 (아직 아무것도 지우지 않은 상태)
+      - rm -rf 는 절대경로 + 깊이 2 이상 + 시스템 / 홈 경로가 아닐 때만
+      - 최상위 디렉토리(/postgres /pgdata /pgbackup, 마운트 지점), rpm / pip 패키지,
+        실행 계정, /etc/sudoers.d 는 지우지 않음
+      - etcd 서버에 single PostgreSQL(pgmon 저장소 등)이 같이 있으면 그 엔진은 유지
+      - ~/.bashrc / ~/.bash_profile 은 .postgresrc 로드 블록만 지우고 .pg_uninstall.bak 백업
+    etcd 서버가 이미 없을 때: 각 DB 노드에서  bash uninstall.sh --node-only [--execute]
+    남은 것 확인 (조회)
+      ps -ef | grep -E '[p]ostgres|[p]atroni|[e]tcd|[p]gbouncer'
+      crontab -l; systemctl list-unit-files | grep -E 'patroni|etcd|pgbouncer|pgvip'
+
+ 12-2. 수동 정리 (uninstall.sh 를 못 쓸 때)
   설치가 중간에 실패해서 처음부터 다시 할 때. 설치 스크립트는 DB 노드의 데이터를
   지우지 않으므로 아래를 먼저 정리한다 (운영 데이터가 있으면 절대 하지 말 것).
 
