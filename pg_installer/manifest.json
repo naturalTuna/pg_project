@@ -17,7 +17,7 @@
       "tcl-devel",
       "perl-devel",
       "perl-ExtUtils-Embed",
-      "perl-core",
+      "perl",
       "libxml2-devel",
       "libxslt-devel",
       "pkgconf-pkg-config",

@@ -50,8 +50,9 @@ fn_build_pgbouncer_local() {
     _sd=$(find "${_tmp}" -mindepth 1 -maxdepth 1 -type d | head -1)
     # \$$ORIGIN: LDFLAGS 가 Makefile 로 그대로 들어가 make($$→$) 와 셸(\$→$) 을 거쳐 $ORIGIN 이 됨
     #   ($ORIGIN 그대로면 make 가 $O 를 지워 'RIGIN', $$ORIGIN 이면 셸이 변수로 풀어 '/../lib' 가 됨 — 실측)
+    # touch: 1.25.0 부터 릴리스 tarball 에 man 페이지가 없어 make 가 pandoc 을 부른다 → 빈 파일로 대체
     # shellcheck disable=SC2016
-    if ! ( cd "${_sd}" && \
+    if ! ( cd "${_sd}" && touch doc/pgbouncer.1 doc/pgbouncer.5 && \
            LDFLAGS='-Wl,-rpath,\$$ORIGIN/../lib' ./configure --prefix="${PGB_HOME}" \
                --with-openssl --without-cares --without-systemd --without-pam --without-ldap && \
            make -j "${BUILD_CPU}" && make install ) >> "${LOG_INSTALL}" 2>&1; then
