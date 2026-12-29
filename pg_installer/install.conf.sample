@@ -48,7 +48,7 @@ PG_PORT=5432
 # ── 경로 ─────────────────────────────────────────────────────
 ENGINE_BASE=/postgres      # → /postgres/app
 DATA_BASE=/pgdata          # → /pgdata/data, /pgdata/log
-PG_LOCALE=ko_KR.utf8
+PG_LOCALE=C                # collate / ctype 공통. DB 별로 다르게: CREATE DATABASE ... TEMPLATE template0 LC_CTYPE 'ko_KR.utf8'
 
 # 백업 방식: basebackup(기존) / pgbackrest
 BACKUP_TOOL_SEL=basebackup
