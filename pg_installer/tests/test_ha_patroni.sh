@@ -3,7 +3,7 @@
 # Copyright (c) 2026 naturalTuna — https://github.com/naturalTuna/pg_project
 # shellcheck disable=SC2034,SC2088  # 설치 lib 가 읽는 입력 변수를 테스트에서 채움 / 안내 문구의 ~
 # HA 인증 통합 테스트 — 설치 스크립트가 만드는 patroni.yml 그대로 etcd + Patroni 2노드를 한 서버(127.0.0.2/.3)에 띄움
-#   사용 (root 가 아닌 계정): PG_BIN=/usr/lib/postgresql/16/bin ETCD_BIN=/path/etcd bash tests/test_ha_patroni.sh
+#   사용 (root 가 아닌 계정): PG_BIN=/usr/lib/postgresql/18/bin ETCD_BIN=/path/etcd bash tests/test_ha_patroni.sh
 #   필요: patroni(etcd3), psycopg2, curl, python3-yaml
 #   확인: pg_hba 에 trust 없음 / scram 복제 / 비번 없는 접속 거부 / ~/.pgpass 로 접속 / Patroni 가 ~/.pgpass 를 덮어쓰지 않음
 #         REST 쓰기 API 무인증 401·인증 성공 / patronictl switchover / 특수문자 패스워드 YAML 처리

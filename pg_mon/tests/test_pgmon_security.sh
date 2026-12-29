@@ -55,14 +55,14 @@ $SU -d tgt -qc "create table public.\"x',null,null,null,0,0,null,0,0,1>0);drop t
 $SU -d tgt -qc "analyze"; sleep 1
 cat > "$W/conf/pgmon.conf" <<CONF
 REPO_HOST=$H
-REPO_PORT=5432
+REPO_PORT=$PGPORT
 REPO_DBNAME=pgmon
 REPO_USER=pgmon_writer
 REPO_PASS=$(printf %q "$REPO_PASS")
 TARGET_COUNT=1
 TARGET_1_NICKNAME=$(printf %q "t'1")
 TARGET_1_HOST=$H
-TARGET_1_PORT=5432
+TARGET_1_PORT=$PGPORT
 TARGET_1_DBNAME=tgt
 TARGET_1_USER=mon
 TARGET_1_PASS=monpw

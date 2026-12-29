@@ -5,7 +5,7 @@
 # pgbouncer 테스트 — lib/pgbouncer.sh 로 실제 빌드 → (기본 비활성 확인) → enable → scram 접속 → disable
 #   systemd / sudo 가 없는 환경이라 서비스는 pgbouncer -d 대체 경로로 검증 (unit 파일 내용은 따로 확인)
 #   사용 (root 아닌 계정):
-#     PG_BIN=/usr/lib/postgresql/16/bin PGB_TARBALL=/path/pgbouncer-1.26.2.tar.gz bash tests/test_pgbouncer.sh
+#     PG_BIN=/usr/lib/postgresql/18/bin PGB_TARBALL=/path/pgbouncer-1.26.2.tar.gz bash tests/test_pgbouncer.sh
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")/.." && pwd)"; PG_BIN="${PG_BIN:?}"; PGB_TARBALL="${PGB_TARBALL:?}"
 W=$(mktemp -d); export HOME="$W/home"; mkdir -p "$HOME"
