@@ -37,6 +37,7 @@ done
 
 # shellcheck source=lib/common.sh
 source "${INSTALL_LIB}/common.sh"
+fn_require_non_root "postgresql_install.sh"
 # shellcheck source=lib/pgbackrest.sh
 source "${INSTALL_LIB}/pgbackrest.sh"
 # shellcheck source=lib/input.sh
@@ -59,6 +60,14 @@ case "${INSTALL_MODE}" in
     single) source "${INSTALL_LIB}/single.sh" ;;
     ha)     source "${INSTALL_LIB}/ha.sh" ;;
 esac
+
+# ── 설치 기록 (uninstall.sh 용) ──
+if [[ "${INSTALL_MODE}" == "ha" ]]; then
+    fn_save_install_record_local etcd
+    for _h in "${HA_PRIMARY_HOST}" "${HA_STANDBY_HOST}"; do fn_save_install_record_remote "${_h}" db; done
+else
+    fn_save_install_record_local single
+fi
 
 # ============================================================
 #  완료 메시지

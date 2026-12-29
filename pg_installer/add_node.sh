@@ -24,6 +24,7 @@ for _m in common ha_safety patroni_common; do
 done
 # shellcheck source=lib/common.sh
 source "${INSTALL_LIB}/common.sh"
+fn_require_non_root "add_node.sh"
 # shellcheck source=lib/ha_safety.sh
 source "${INSTALL_LIB}/ha_safety.sh"
 # shellcheck source=lib/patroni_common.sh
@@ -583,6 +584,16 @@ else
     warn "15분 안에 정상 상태를 확인하지 못했습니다 (큰 DB 는 클론이 더 걸릴 수 있음). 확인:"
     warn "  ssh ${NEW_HOST} \"journalctl -u patroni -n 100\""
     warn "  ssh ${NEW_HOST} \"patronictl -c ${NEW_PYML} list\""
+fi
+# 설치 기록: etcd 서버 기록의 HA_EXTRA_HOSTS 에 추가 (uninstall.sh 가 이 노드도 정리)
+#   DR(b) 도 같은 etcd 를 쓰므로 포함. 새 노드에도 ROLE=db 기록
+_rec="${HOME}/.pg_project/install.conf"
+if [[ -f "${_rec}" ]]; then
+    grep -q "HA_EXTRA_HOSTS=\".*\b${NEW_HOST}\b" "${_rec}" \
+        || sed -i "s|^HA_EXTRA_HOSTS=\"\(.*\)\"|HA_EXTRA_HOSTS=\"\1 ${NEW_HOST}\"|; s|^HA_EXTRA_HOSTS=\" |HA_EXTRA_HOSTS=\"|" "${_rec}"
+    sed 's/^ROLE=.*/ROLE="db"/' "${_rec}" | ssh ${SSH_OPTS} "${NEW_HOST}" \
+        "umask 077; mkdir -p ~/.pg_project && cat > ~/.pg_project/install.conf" >> "${HA_LOG}" 2>&1 || true
+    info "설치 기록 갱신: ${NEW_HOST} 를 uninstall 대상에 추가"
 fi
 echo ""
 echo -e "${BOLD}  ╔══════════════════════════════════════════════════════════╗${NC}"

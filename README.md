@@ -59,12 +59,16 @@ flowchart LR
 ```bash
 git clone https://github.com/naturalTuna/pg_project.git && cd pg_project
 bash pg_download.sh                          # PG 버전 / single·ha / pgmon 여부 질문
-bash pg_download.sh --verify                 # (선택) 이 서버에서 시험 빌드까지
+bash pg_download.sh --verify                 # (선택) 이 서버에서 시험 빌드까지 (설치 아님, 임시 경로에 빌드 후 삭제)
 bash pg_download.sh --lock BUILD_LOCK.txt    # (선택) 예전과 같은 구성으로 다시 받기
 tar -czf postgresql.tar.gz postgresql/
 ```
 
+`pg_download.sh` 는 패키징만 하므로 root 로 돌려도 됩니다 (`--verify` 는 빌드용 -devel 을 dnf 로 설치).
+
 ### 2) 설치 — 폐쇄망 서버 (실행 계정, sudo NOPASSWD)
+
+설치 / 노드 추가 / 테스트 / 삭제 스크립트는 **root 로 실행하면 안내만 출력하고 멈춥니다.** root 로 계정·sudo·최상위 디렉토리만 준비하고 그 계정으로 실행하세요 ([설치가이드 3장](docs/설치가이드.txt)).
 
 ```bash
 tar -xzf postgresql.tar.gz && cd postgresql
@@ -76,6 +80,8 @@ bash postgresql_install.sh -c install.conf -y   # 응답 파일로 무인 설치
 → **백업 선택 (pgbackrest / basebackup)** → Archive → Backup
 
 HA 사전 조건(SSH 키, sudo, /etc/hosts, 포트)은 pre-flight 가 점검하고 조치 방법을 알려줍니다 → [설치가이드 3장](docs/설치가이드.txt)
+
+삭제: `bash uninstall.sh` (미리보기) → `bash uninstall.sh --execute [--purge-data] [--purge-backup]` — single 은 그 서버, HA 는 etcd 서버에서 → [설치가이드 12장](docs/설치가이드.txt)
 
 ### 3) 확인 / 테스트
 
@@ -113,6 +119,7 @@ pgmon `3) Statement` 에서 `t` → 번호를 고르면 pg_tune 이 바로 튜�
 | 백업 | basebackup: 백업 + WAL 정리 + `pitr_restore.sh` / pgBackRest: full·diff·보관 정책·`pgbr_restore.sh`, HA 저장소 = etcd 서버 | 아키텍처 9, 운영가이드 6 |
 | 노드 추가 | `add_node.sh` — A) 3-node (failover 후보 선택) / B) DR standby cluster | 운영가이드 5-4 |
 | 테스트 | `ha_test.sh` T0~T7 자동 + 리포트, `pgmon_check.sh` C1~C7 | 설치가이드 10 |
+| 삭제 | `uninstall.sh` — 기본 `--dry-run`, `--execute` / `--purge-data` / `--purge-backup`(이름 확인). single 은 그 서버, HA 는 etcd 서버에서 전체 (Replica 먼저 정지, 정지 확인 후 삭제) | 설치가이드 12 |
 | pgmon | psql + bash TUI. 대시보드 · 세션 · Statement · Vacuum · Object · Alert · Report · 복제. collector 상주(root 불필요), 알림 log/command/webhook | pgmon_가이드 |
 | pg_tune | EXPLAIN 규칙 15종 → hypopg 인덱스 검증 → pg_hint_plan 대안 실험 → work_mem/jit 실험 → 추천. python3 표준 라이브러리 + psql | [pg_tune/README.md](pg_tune/README.md) |
 
@@ -136,6 +143,7 @@ pg_project/
 ├── pg_installer/
 │   ├── postgresql_install.sh [폐쇄망] 설치 진입점 (single / ha)
 │   ├── add_node.sh           HA 노드 추가 / DR
+│   ├── uninstall.sh          삭제 (dry-run 기본, 범위 옵션)
 │   ├── ha_test.sh            HA 자동 테스트 + 리포트
 │   ├── install.conf.sample   무인 설치 응답 파일
 │   ├── manifest.json         rpm / configure 기능 목록
@@ -156,7 +164,7 @@ pg_project/
 
 ```
 postgresql/
-├── postgresql_install.sh  lib/  add_node.sh  ha_test.sh  install.conf.sample
+├── postgresql_install.sh  lib/  add_node.sh  ha_test.sh  uninstall.sh  install.conf.sample
 ├── BUILD_LOCK.txt          구성 기록 (--lock 으로 재현)
 ├── PKG/                    의존 rpm
 ├── installer/
@@ -216,6 +224,7 @@ bash pg_installer/tests/test_checksums.sh                                       
 PGHOST=... PGUSER=postgres bash pg_mon/tests/test_pgmon_inputs.sh                  # pgmon 입력값 / webhook
 PG_BIN=... PGB_TARBALL=/path/pgbouncer-x.y.z.tar.gz bash pg_installer/tests/test_pgbouncer.sh  # pgbouncer 빌드 → 기본 비활성 → enable → scram 접속 → disable
 bash pg_installer/tests/test_node_watch.sh                                         # 재부팅 감지 (ssh/curl 대역)
+PG_BIN=... bash pg_installer/tests/test_uninstall.sh                               # 삭제: dry-run / 범위 / 정지 / 보호장치 / HA 순서
 sudo bash pg_installer/tests/test_vip_dad.sh                                       # VIP 중복 감지 (netns 로 같은 L2 노드 2대, root 필요)
 ```
 

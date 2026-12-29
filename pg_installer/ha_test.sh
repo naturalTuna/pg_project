@@ -36,6 +36,10 @@
 # ============================================================
 
 set -o pipefail
+if [[ $(id -u) -eq 0 ]]; then
+    echo "ha_test.sh 는 root 로 실행하지 않습니다. 설치 계정(예: postgres)으로: su - postgres -c 'bash $(cd "$(dirname "$0")" && pwd)/ha_test.sh'"
+    exit 1
+fi
 ENGINE_PATH="${ENGINE_PATH:-/postgres/app}"
 PG_PORT="${PG_PORT:-5432}"
 SSH_PORT="${SSH_PORT:-22}"

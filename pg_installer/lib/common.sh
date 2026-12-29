@@ -375,6 +375,75 @@ fn_check_sudo_remote() {
     fi
 }
 
+# ── root 실행 차단 ────────────────────────────────────────────
+#  설치 / 노드 추가 / 테스트 / 삭제는 실행 계정(예: postgres, sudo NOPASSWD)으로 돌린다.
+#  root 로 돌리면 initdb 가 거부해 중간에 실패하고, crontab / ~/.pgpass / 파일 소유가 root 로 꼬인다.
+#  (pg_download.sh 는 패키징만 하므로 root 로 돌려도 됨)
+fn_require_non_root() {   # fn_require_non_root <스크립트 이름>
+    [[ $(id -u) -ne 0 ]] && return 0
+    echo -e "  ${RED}✘${NC}  $1 은(는) root 로 실행하지 않습니다. 실행 계정(예: postgres)으로 실행하세요."
+    cat <<ROOTMSG
+
+  [root 로 한 번만 준비]  (계정 / 경로는 환경에 맞게)
+    useradd postgres                                   # 없으면
+    echo 'postgres ALL=(ALL) NOPASSWD: ALL' > /etc/sudoers.d/postgres
+    chmod 440 /etc/sudoers.d/postgres
+    mkdir -p /postgres /pgdata /pgbackup
+    chown -R postgres:postgres /postgres /pgdata /pgbackup
+    cp -r $(cd "$(dirname "$0")" && pwd) ~postgres/ && chown -R postgres:postgres ~postgres/$(basename "$(cd "$(dirname "$0")" && pwd)")
+
+  [그 다음]
+    su - postgres
+    cd ~/$(basename "$(cd "$(dirname "$0")" && pwd)") && bash $1
+ROOTMSG
+    exit 1
+}
+
+# ── 설치 기록 (uninstall.sh 가 읽음) ─────────────────────────
+#  ~/.pg_project/install.conf (0600)  — 경로 / 모드 / 노드 목록
+#  HA: etcd 서버(ROLE=etcd) + 각 DB 노드(ROLE=db)
+PGP_RECORD_DIR_REL=".pg_project"
+fn_install_record() {   # fn_install_record <ROLE single|etcd|db>
+    cat <<REC
+# pg_project 설치 기록 — uninstall.sh 가 읽음 (지우면 uninstall 은 ~/.postgresrc 로 추정)
+# 생성: postgresql_install.sh  $(date '+%Y-%m-%d %H:%M:%S')
+INSTALL_MODE="${INSTALL_MODE}"
+ROLE="$1"
+CLUSTER_NAME="${CLUSTER_NAME:-}"
+ENGINE_BASE="${ENGINE_BASE}"
+ENGINE_PATH="${ENGINE_PATH}"
+DATA_PATH="${DATA_PATH}"
+LOG_PATH="${LOG_PATH}"
+PG_PORT="${PG_PORT}"
+BACKUP_TOOL="${BACKUP_TOOL:-}"
+ARC_PATH="${ARC_PATH:-}"
+BACK_PATH="${BACK_PATH:-}"
+DUMP_PATH="${DUMP_PATH:-}"
+PGBR_REPO="${PGBR_REPO:-}"
+PGBR_STANZA="${PGBR_STANZA:-}"
+HA_ETCD_HOST="${HA_ETCD_HOST:-}"
+HA_PRIMARY_HOST="${HA_PRIMARY_HOST:-}"
+HA_STANDBY_HOST="${HA_STANDBY_HOST:-}"
+HA_EXTRA_HOSTS=""
+HA_SSH_PORT="${HA_SSH_PORT:-22}"
+ETCD_NODES="${ETCD_NODES:-1}"
+HA_VIP_USE="${HA_VIP_USE:-n}"
+HA_VIP="${HA_VIP:-}"
+HA_VIP_PREFIX="${HA_VIP_PREFIX:-}"
+PGPASS_USERS="${SU_NAME:-postgres} ${REPL_USER_HA:-${REPL_USER:-}}"
+REC
+}
+fn_save_install_record_local() {   # fn_save_install_record_local <ROLE>
+    local _d="${HOME_DIR}/${PGP_RECORD_DIR_REL}"
+    ( umask 077; mkdir -p "${_d}" && fn_install_record "$1" > "${_d}/install.conf" ) || { warn "설치 기록 저장 실패: ${_d}/install.conf"; return 0; }
+    [[ -f "${SCRIPT_DIR}/uninstall.sh" ]] && cp -f "${SCRIPT_DIR}/uninstall.sh" "${_d}/uninstall.sh" 2>/dev/null
+    info "설치 기록 → ${_d}/install.conf (삭제: bash ${_d}/uninstall.sh  — 기본은 --dry-run)"
+}
+fn_save_install_record_remote() {  # fn_save_install_record_remote <host> <ROLE>
+    fn_install_record "$2" | ssh ${SSH_OPTS} "$1" "umask 077; mkdir -p ~/${PGP_RECORD_DIR_REL} && cat > ~/${PGP_RECORD_DIR_REL}/install.conf" >> "${HA_LOG}" 2>&1 \
+        || warn "[$1] 설치 기록 저장 실패"
+}
+
 # ── .postgresrc 생성 함수 ────────────────────────────────────
 fn_gen_postgresrc() {
     local OUT="$1"
