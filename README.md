@@ -207,7 +207,8 @@ postgresql/
 | 임시 파일 | 고정 `/tmp` 파일명 없음 (개인 임시 디렉토리 / 원격 `mktemp -d`) |
 
 운영 전 남은 것
-- pgmon role 패스워드 = role 이름 → 변경
+- pgmon 저장소 role: 지금 설치본은 기본 비밀번호 없음 (`pgmon_writer` 만 로그인 가능, 비밀번호는 최초 실행 때 입력).
+  **2026-11 이전 설치본**은 비밀번호 = role 이름일 수 있음 → 확인 / 변경 ([pgmon_가이드 9장 ②](docs/pgmon_가이드.txt))
 - 설치 계정 `sudo NOPASSWD: ALL` → 운영 중에는 축소 ([운영가이드 2-1](docs/운영가이드.txt))
 - 방화벽: 8008 은 노드 / etcd 서버만, 2379·2380 은 etcd 노드끼리만 (etcd 자체 인증 / TLS 는 아직 미적용)
 - **예전 버전으로 설치한 노드**: `bash pg_installer/tools/hba_trust_to_scram.sh` (점검만) → 조치 후 `--apply`
