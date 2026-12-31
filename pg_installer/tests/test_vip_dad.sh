@@ -151,6 +151,9 @@ chmod +x "$W/bin/ssh"
     echo "NODE_CHECK=$W/none"; echo 'NODE_CONFLICT="/NODELOG/.pgvip_tc.conflict"'
     echo 'SSH_OPTS=""'; echo "WATCH_HOME=\"$W/watch\""; echo 'VIP_PING="n"'; echo 'PGMON_HOME=""'
     _vip_watch_body; } > "$W/watch/vip_watch.sh" )
+# 감시 스크립트는 cron 용으로 시스템 경로를 PATH 맨 앞에 둔다 → 진짜 ssh 가 깔린 서버에서도 대역이 먼저 잡히게 함
+sed -i "s|^export PATH=\"|export PATH=\"$W/bin:|" "$W/watch/vip_watch.sh"
+grep -q "^export PATH=\"$W/bin:" "$W/watch/vip_watch.sh" || { bad "ssh 대역 준비"; }
 PATH="$W/bin:$PATH" bash "$W/watch/vip_watch.sh" --once >/dev/null
 grep -q "ALERT FIRED \[CRIT\] VIP_CONFLICT: primary($IPA)" "$W/watch/vip_watch.log" && ok "vip_watch 가 노드 마커로 알림" || { bad "vip_watch 알림 없음"; cat "$W/watch/vip_watch.log" 2>/dev/null; }
 PATH="$W/bin:$PATH" bash "$W/watch/vip_watch.sh" --once >/dev/null

@@ -239,7 +239,8 @@ PG_BIN=... bash pg_installer/tests/test_uninstall.sh                            
 sudo bash pg_installer/tests/test_vip_dad.sh                                       # VIP 중복 감지 (netns 로 같은 L2 노드 2대, root 필요)
 ```
 
-pgmon / pgtune 자체 테스트는 각 레포의 CI 에서 돌립니다.
+PR 을 올리거나 main 에 머지되면 GitHub Actions 가 위 테스트를 전부 자동으로 돌립니다 (`.github/workflows/ci.yml`, PG 18 기준).
+rpm 다운로드와 실서버 HA 설치는 자동으로 확인하지 않습니다. pgmon / pgtune 자체 테스트는 각 레포의 CI 에서 돌립니다.
 
 ## 검증 상태
 

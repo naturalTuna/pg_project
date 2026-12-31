@@ -1,0 +1,122 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 naturalTuna — https://github.com/naturalTuna/pg_project
+# =============================================================
+# PR 을 올리거나 main 에 머지되면 pg_installer/tests/ 의 테스트를 자동 실행  [naturalTuna]
+#   basic : 문법 검사 + PostgreSQL 없이 되는 테스트
+#   pg18  : 실제 PG 18 / etcd / Patroni / pgbouncer 로 하는 테스트
+#   vip   : 네트워크 네임스페이스를 쓰는 테스트 (root)
+# 여기서 확인하지 않는 것: rpm 다운로드(Rocky), 실서버 3대 HA 설치, watchdog / 전원 OFF
+# 테스트를 새로 만들면 이 파일에도 step 을 추가할 것 (빠지면 basic 의 "빠진 테스트" 검사가 실패)
+# =============================================================
+name: ci
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  basic:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+      - name: 문법 검사 (bash / python / json)
+        run: |
+          git ls-files '*.sh' | while read -r f; do bash -n "$f" || exit 1; done
+          git ls-files '*.sh' | xargs shellcheck -S error
+          git ls-files '*.py' | xargs python3 -m py_compile
+          git ls-files '*.json' | while read -r f; do python3 -m json.tool "$f" >/dev/null || { echo "::error::$f"; exit 1; }; done
+      - name: 빠진 테스트가 없는지 확인
+        run: |
+          rc=0
+          for t in pg_installer/tests/test_*.sh; do
+            grep -qE "^ .*tests/${t##*/}" .github/workflows/ci.yml || { echo "::error::ci.yml 에 없는 테스트: $t"; rc=1; }
+          done
+          exit $rc
+      - name: 무결성 검증 (test_checksums)
+        if: ${{ !cancelled() }}
+        run: bash pg_installer/tests/test_checksums.sh
+      - name: pgmon / pgtune 받기 (test_modules)
+        if: ${{ !cancelled() }}
+        run: bash pg_installer/tests/test_modules.sh --online
+      - name: 노드 재부팅 감지 (test_node_watch)
+        if: ${{ !cancelled() }}
+        run: bash pg_installer/tests/test_node_watch.sh
+
+  pg18:
+    name: PG 18
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      PGB_VERSION: "1.26.2"
+      PGB_SHA256: "bc3c7241160cda1648d34a89bea317b2a0be5db0a276b4232b4a880d603956d7"
+    steps:
+      - uses: actions/checkout@v6
+      - name: PostgreSQL 18 / 빌드 도구 설치
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -yq postgresql-common
+          sudo sed -i 's/^#\?create_main_cluster.*/create_main_cluster = false/' /etc/postgresql-common/createcluster.conf
+          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
+          sudo apt-get install -yq postgresql-18 gcc make pkg-config libevent-dev libssl-dev python3-venv
+      - name: etcd / Patroni / pgbouncer 소스 준비
+        run: |
+          sudo mkdir -p /opt/ci && sudo chown "$USER" /opt/ci && cd /opt/ci
+          # etcd 는 번들에 넣는 것과 같은 버전으로 테스트 (pg_download.sh 에서 읽음)
+          v=$(sed -nE 's/^ *ETCD_VERSION="([0-9.]+)"$/\1/p' "$GITHUB_WORKSPACE/pg_download.sh" | head -1)
+          u="https://github.com/etcd-io/etcd/releases/download/v$v"; f="etcd-v$v-linux-amd64.tar.gz"
+          curl -fsSLO --retry 3 "$u/$f"; curl -fsSL --retry 3 "$u/SHA256SUMS" | grep " $f\$" | sha256sum -c -
+          mkdir etcd && tar -xzf "$f" -C etcd --strip-components=1
+          f="pgbouncer-$PGB_VERSION.tar.gz"
+          curl -fsSLO --retry 3 "https://github.com/pgbouncer/pgbouncer/releases/download/pgbouncer_${PGB_VERSION//./_}/$f"
+          echo "$PGB_SHA256  $f" | sha256sum -c -
+          python3 -m venv venv && venv/bin/pip install -q "patroni[etcd3]" psycopg2-binary
+          venv/bin/patroni --version; etcd/etcd --version | head -1
+      - name: 테스트 계정 준비
+        run: |
+          # 설치 스크립트는 root 가 아닌 계정으로 돌린다. sudo 도 없는 새 계정을 써서
+          # 테스트가 러너의 systemd / 시스템 설정을 건드리지 않게 한다.
+          sudo useradd -m -s /bin/bash pgci
+          sudo cp -r "$GITHUB_WORKSPACE" /srv/pg_project && sudo chown -R pgci: /srv/pg_project
+          cat > /opt/ci/run.sh <<'S'
+          #!/bin/bash
+          cd /srv/pg_project && exec sudo -u pgci env -i USER=pgci LOGNAME=pgci HOME=/home/pgci LANG=C.UTF-8 \
+            PATH=/opt/ci/venv/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin \
+            PG_BIN=/usr/lib/postgresql/18/bin ETCD_BIN=/opt/ci/etcd/etcd \
+            PGB_TARBALL="$(ls /opt/ci/pgbouncer-*.tar.gz)" bash "$1"
+          S
+      - name: single 설치 인증 (test_single_auth)
+        if: ${{ !cancelled() }}
+        run: bash /opt/ci/run.sh pg_installer/tests/test_single_auth.sh
+      - name: HA — etcd + Patroni 2노드 (test_ha_patroni)
+        if: ${{ !cancelled() }}
+        run: bash /opt/ci/run.sh pg_installer/tests/test_ha_patroni.sh
+      - name: 예전 설치본 trust → scram 전환 (test_hba_migrate)
+        if: ${{ !cancelled() }}
+        run: bash /opt/ci/run.sh pg_installer/tests/test_hba_migrate.sh
+      - name: pgbouncer 빌드 / 접속 (test_pgbouncer)
+        if: ${{ !cancelled() }}
+        run: bash /opt/ci/run.sh pg_installer/tests/test_pgbouncer.sh
+      - name: 삭제 스크립트 (test_uninstall)
+        if: ${{ !cancelled() }}
+        run: bash /opt/ci/run.sh pg_installer/tests/test_uninstall.sh
+
+  vip:
+    name: VIP 중복 감지
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+      - name: arping 설치 / 브리지 설정
+        run: |
+          sudo apt-get update -q && sudo apt-get install -yq iputils-arping iproute2
+          # 러너의 Docker 방화벽이 테스트용 브리지 트래픽을 막지 않게 함
+          sudo sysctl -w net.bridge.bridge-nf-call-iptables=0 || true
+      - name: VIP 중복 감지 (test_vip_dad)
+        run: sudo bash pg_installer/tests/test_vip_dad.sh
