@@ -85,14 +85,12 @@
       "note": "shared_preload_libraries 불필요. 사용할 DB 에서 CREATE EXTENSION vector; (extension 이름은 vector). 기본 빌드가 -march=native(빌드 서버 CPU 전용)라 HA 에서 다른 서버로 복사하면 Illegal instruction 위험 → OPTFLAGS= 로 범용 빌드."
     },
     "pg_qualstats": {
-      "description": "WHERE 절 술어(predicate) 선택도 통계 — pg_tune_ai 인덱스 후보 도출",
+      "description": "WHERE 절 술어(predicate) 선택도 통계 — 인덱스 후보 도출 참고용",
       "source": "disabled",
       "repo": "powa-team/pg_qualstats",
       "git_ref": "auto",
       "build": "pgxs",
-      "used_by": [
-        "pg_tune_ai"
-      ],
+      "used_by": [],
       "note": "shared_preload_libraries 등록 필요."
     },
     "pgaudit": {

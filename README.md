@@ -9,8 +9,8 @@
 | 대상 OS | RHEL 계열 8/9 (Rocky, Alma), x86_64 |
 | 설치 모드 | `single` (1대) / `ha` (etcd 서버 + Primary + Standby, Patroni) |
 | 백업 | `basebackup` (pg_basebackup + 아카이브) / `pgbackrest` (HA 는 etcd 서버가 저장소) |
-| 운영 도구 | **pgmon** (터미널 모니터링 + 알림) · **pg_tune** (규칙 기반 쿼리 튜너) |
-| 문서 | [`docs/`](docs) — 아키텍처(그림) · 설치 · 운영 · pgmon 가이드 (txt + pdf) |
+| 운영 도구 | [**pgmon**](https://github.com/naturalTuna/pgmon) (터미널 모니터링 + 알림) · [**pgtune**](https://github.com/naturalTuna/pgtune) (규칙 기반 쿼리 튜너) — 별도 레포, 릴리스를 받아 번들에 포함 |
+| 문서 | [`docs/`](docs) — 아키텍처(그림) · 설치 · 운영 가이드 (txt + pdf) · [pgmon 가이드](https://github.com/naturalTuna/pgmon/blob/main/docs/pgmon_가이드.txt) |
 
 ---
 
@@ -19,7 +19,7 @@
 ```mermaid
 flowchart LR
     subgraph NET["인터넷 서버 (설치 서버와 같은 OS)"]
-        D["bash pg_download.sh"] --> P["postgresql/<br/>PG 소스 · rpm · extension<br/>pgBackRest · etcd · Patroni<br/>pgmon · pg_tune"]
+        D["bash pg_download.sh"] --> P["postgresql/<br/>PG 소스 · rpm · extension<br/>pgBackRest · etcd · Patroni<br/>pgmon · pgtune"]
     end
     P -->|"postgresql.tar.gz 반입"| I
     subgraph AIR["폐쇄망"]
@@ -27,7 +27,7 @@ flowchart LR
         I --> H["ha<br/>etcd 서버에서 실행 →<br/>Primary / Standby 배포"]
         H --> A["add_node.sh<br/>3-node / DR"]
         H --> T["ha_test.sh<br/>동작 테스트 리포트"]
-        S & H --> M["pgmon · pg_tune"]
+        S & H --> M["pgmon · pgtune"]
     end
 ```
 
@@ -48,7 +48,7 @@ flowchart LR
 - split-brain / 유실 방지: **watchdog**(멈춘 노드 리부트) · **failsafe_mode**(etcd 전체 장애에도 Primary 유지) · **synchronous_mode**(선택, 유실 0).
 - 3-node etcd 를 고르면 DB 노드에도 etcd 가 올라가 etcd 서버 1대 장애에 영향이 없습니다.
 
-그림으로 자세히: **[docs/아키텍처_가이드.pdf](docs/아키텍처_가이드.pdf)** (전체 흐름, HA 설치 단계, failover 시퀀스, 장애 유형별 동작, VIP 3중 관리, 백업 비교, pgmon / pg_tune 구조, 포트 · 디렉토리)
+그림으로 자세히: **[docs/아키텍처_가이드.pdf](docs/아키텍처_가이드.pdf)** (전체 흐름, HA 설치 단계, failover 시퀀스, 장애 유형별 동작, VIP 3중 관리, 백업 비교, pgmon / pgtune 구조, 포트 · 디렉토리)
 
 ---
 
@@ -101,7 +101,7 @@ bash monitoring/pgmon/pgmon_ctl.sh cron-install   # 재부팅 자동 시작 + wa
 bash monitoring/pgmon/pgmon_check.sh              # 수집 정상 여부 리포트
 ```
 
-pgmon `3) Statement` 에서 `t` → 번호를 고르면 pg_tune 이 바로 튜닝합니다.
+pgmon `3) Statement` 에서 `t` → 번호를 고르면 pgtune 이 바로 튜닝합니다.
 
 ---
 
@@ -120,8 +120,8 @@ pgmon `3) Statement` 에서 `t` → 번호를 고르면 pg_tune 이 바로 튜�
 | 노드 추가 | `add_node.sh` — A) 3-node (failover 후보 선택) / B) DR standby cluster | 운영가이드 5-4 |
 | 테스트 | `ha_test.sh` T0~T7 자동 + 리포트, `pgmon_check.sh` C1~C7 | 설치가이드 10 |
 | 삭제 | `uninstall.sh` — 기본 `--dry-run`, `--execute` / `--purge-data` / `--purge-backup`(이름 확인). single 은 그 서버, HA 는 etcd 서버에서 전체 (Replica 먼저 정지, 정지 확인 후 삭제) | 설치가이드 12 |
-| pgmon | psql + bash TUI. 대시보드 · 세션 · Statement · Vacuum · Object · Alert · Report · 복제. collector 상주(root 불필요), 알림 log/command/webhook | pgmon_가이드 |
-| pg_tune | EXPLAIN 규칙 15종 → hypopg 인덱스 검증 → pg_hint_plan 대안 실험 → work_mem/jit 실험 → 추천. python3 표준 라이브러리 + psql | [pg_tune/README.md](pg_tune/README.md) |
+| pgmon | psql + bash TUI. 대시보드 · 세션 · Statement · Vacuum · Object · Alert · Report · 복제. collector 상주(root 불필요), 알림 log/command/webhook | [pgmon 가이드](https://github.com/naturalTuna/pgmon/blob/main/docs/pgmon_가이드.txt) |
+| pgtune | EXPLAIN 규칙 15종 → hypopg 인덱스 검증 → pg_hint_plan 대안 실험 → work_mem/jit 실험 → 추천. python3 표준 라이브러리 + psql | [pgtune README](https://github.com/naturalTuna/pgtune#readme) |
 
 ### 백업 방식 비교
 
@@ -140,6 +140,8 @@ pgmon `3) Statement` 에서 `t` → 번호를 고르면 pg_tune 이 바로 튜�
 ```
 pg_project/
 ├── pg_download.sh            [인터넷 서버] 패키징
+├── modules.lock              pgmon / pgtune 버전 + sha256 고정
+├── modules.sh                위 릴리스 받기 / 검증 (pg_download.sh 가 사용)
 ├── pg_installer/
 │   ├── postgresql_install.sh [폐쇄망] 설치 진입점 (single / ha)
 │   ├── add_node.sh           HA 노드 추가 / DR
@@ -149,14 +151,11 @@ pg_project/
 │   ├── manifest.json         rpm / configure 기능 목록
 │   └── lib/                  common · input · backup · pgbackrest · vip · ha_safety
 │                             · patroni_common · single · ha
-├── pg_mon/                   pgmon (pgmon.sh, pgmon_ctl.sh, pgmon_check.sh, collector/, sql/)
-├── pg_tune/                  규칙 기반 쿼리 튜너
 ├── extensions/manifest.json  extension 카탈로그
 └── docs/
     ├── 아키텍처_가이드.pdf    그림으로 보는 구성 (+ .html)
     ├── 설치가이드.txt / .pdf  사전 준비 · 다운로드 · 설치 · 확인 · 테스트 · 문제 해결 · 재설치
     ├── 운영가이드.txt / .pdf  일상 점검 · Patroni · VIP · 안전장치 · 백업/복구 · 장애 대응
-    ├── pgmon_가이드.txt / .pdf
     └── src/                  PDF 생성기 (bash docs/src/build_docs.sh)
 ```
 
@@ -173,8 +172,19 @@ postgresql/
 │   ├── pgbackrest/         pgBackRest 소스 + meson/ninja 휠
 │   ├── pgbouncer/          pgbouncer 릴리스 소스 (설치 시 빌드, 서비스 기본 비활성)
 │   └── etcd-*.tar.gz  patroni_pkgs.tar.gz   (ha)
-├── monitoring/pgmon/
-└── tools/pg_tune/
+├── monitoring/pgmon/       pgmon 릴리스
+└── tools/pg_tune/          pgtune 릴리스
+```
+
+### pgmon / pgtune 버전
+
+`modules.lock` 에 고정한 릴리스를 받아 sha256 을 확인한 뒤 넣습니다. 받지 못하거나 값이 다르면 번들을 만들지 않고 중단합니다.
+
+```bash
+# 버전 올리기: 릴리스의 .sha256 값을 확인해서 modules.lock 의 버전과 sha256 을 같이 수정
+curl -sL https://github.com/naturalTuna/pgmon/releases/download/v1.1.0/pgmon-1.1.0.tar.gz.sha256
+# 개발용: 릴리스 대신 로컬 폴더 사용
+PGMON_SRC=~/work/pgmon PGTUNE_SRC=~/work/pgtune bash pg_download.sh
 ```
 
 ---
@@ -187,7 +197,7 @@ postgresql/
 | `git` | GitHub 태그 tarball 을 받아 설치 때 PGXS 빌드. `git_ref: "auto"` = 최신 정식 릴리스, `ref_pattern` 으로 메이저 전용 태그 선택 (`{major}`) |
 | `disabled` | 카탈로그에만 등재 |
 
-기본으로 받는 것: `hypopg` (pg_tune 인덱스 검증), `pg_hint_plan` (pg_tune 실행계획 실험 / 힌트), `pgvector` (`CREATE EXTENSION vector`, 범용 빌드 `OPTFLAGS=`).
+기본으로 받는 것: `hypopg` (pgtune 인덱스 검증), `pg_hint_plan` (pgtune 실행계획 실험 / 힌트), `pgvector` (`CREATE EXTENSION vector`, 범용 빌드 `OPTFLAGS=`).
 설치(빌드)만 되고 DB 에는 영향이 없습니다 — 쓰려면 `CREATE EXTENSION`. preload 가 필요한 건 `shared_preload_libraries` 에 넣고 재시작.
 
 새 rpm / 빌드 기능은 해당 모듈의 `manifest.json` 에 한 줄 추가하면 됩니다 (`requires.rpm`, `features`).
@@ -208,7 +218,7 @@ postgresql/
 
 운영 전 남은 것
 - pgmon 저장소 role: 지금 설치본은 기본 비밀번호 없음 (`pgmon_writer` 만 로그인 가능, 비밀번호는 최초 실행 때 입력).
-  **2026-11 이전 설치본**은 비밀번호 = role 이름일 수 있음 → 확인 / 변경 ([pgmon_가이드 9장 ②](docs/pgmon_가이드.txt))
+  **2026-11 이전 설치본**은 비밀번호 = role 이름일 수 있음 → 확인 / 변경 ([pgmon 가이드 9장 ②](https://github.com/naturalTuna/pgmon/blob/main/docs/pgmon_가이드.txt))
 - 설치 계정 `sudo NOPASSWD: ALL` → 운영 중에는 축소 ([운영가이드 2-1](docs/운영가이드.txt))
 - 방화벽: 8008 은 노드 / etcd 서버만, 2379·2380 은 etcd 노드끼리만 (etcd 자체 인증 / TLS 는 아직 미적용)
 - **예전 버전으로 설치한 노드**: `bash pg_installer/tools/hba_trust_to_scram.sh` (점검만) → 조치 후 `--apply`
@@ -222,12 +232,14 @@ PG_BIN=/usr/lib/postgresql/18/bin bash pg_installer/tests/test_single_auth.sh   
 PG_BIN=... ETCD_BIN=/path/etcd bash pg_installer/tests/test_ha_patroni.sh          # etcd + Patroni 2노드 (생성된 patroni.yml 그대로)
 PG_BIN=... bash pg_installer/tests/test_hba_migrate.sh                             # 예전 설치본 trust → scram 전환
 bash pg_installer/tests/test_checksums.sh                                          # 무결성 검증 (네트워크 불필요)
-PGHOST=... PGUSER=postgres bash pg_mon/tests/test_pgmon_inputs.sh                  # pgmon 입력값 / webhook
+bash pg_installer/tests/test_modules.sh                                            # pgmon / pgtune 받기 · 검증 · 오버라이드 (--online: 실제 릴리스까지)
 PG_BIN=... PGB_TARBALL=/path/pgbouncer-x.y.z.tar.gz bash pg_installer/tests/test_pgbouncer.sh  # pgbouncer 빌드 → 기본 비활성 → enable → scram 접속 → disable
 bash pg_installer/tests/test_node_watch.sh                                         # 재부팅 감지 (ssh/curl 대역)
 PG_BIN=... bash pg_installer/tests/test_uninstall.sh                               # 삭제: dry-run / 범위 / 정지 / 보호장치 / HA 순서
 sudo bash pg_installer/tests/test_vip_dad.sh                                       # VIP 중복 감지 (netns 로 같은 L2 노드 2대, root 필요)
 ```
+
+pgmon / pgtune 자체 테스트는 각 레포의 CI 에서 돌립니다.
 
 ## 검증 상태
 

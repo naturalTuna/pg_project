@@ -560,7 +560,7 @@ def build_html():
 <li>HA 설치 흐름</li><li>장애 시 동작</li><li>안전장치 (split-brain / 유실 방지)</li><li>VIP 3중 관리</li>
 <li>백업 — basebackup vs pgBackRest</li><li>노드 추가 / DR</li><li>모니터링 — pgmon</li><li>쿼리 튜닝 — pg_tune</li>
 <li>포트 · 디렉토리</li></ol>
-<p class="note">같이 보기: 설치가이드(명령어, 체크리스트) · 운영가이드(일상 점검, 장애 대응) · pgmon_가이드</p></div>
+<p class="note">같이 보기: 설치가이드(명령어, 체크리스트) · 운영가이드(일상 점검, 장애 대응) · pgmon 가이드(github.com/naturalTuna/pgmon)</p></div>
 </div>""")
 
     S.append('<h1>1. 한눈에 보기</h1>')

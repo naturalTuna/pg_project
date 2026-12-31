@@ -6,7 +6,7 @@
               (VIP 중복 감지 / 재부팅 알림 / ttl / T7 / systemd timer / pgbouncer 추가: 2026-12-18)
   같이 보기 : 아키텍처_가이드.pdf (그림으로 보는 구성 / 장애 동작)
               설치가이드.txt (설치, 테스트, 재설치)
-              pgmon_가이드.txt (모니터링 상세)
+              pgmon 가이드     (모니터링 상세)  https://github.com/naturalTuna/pgmon 의 docs/
 
   경로는 기본값 기준.  다르면 바꿔서 읽을 것
     엔진 /postgres/app    데이터 /pgdata/data    로그 /pgdata/log
