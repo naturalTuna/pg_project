@@ -160,9 +160,14 @@
   $ bash pg_download.sh --lock BUILD_LOCK.txt    # 예전과 같은 구성으로 다시 받기
 
   질문 항목
-    PostgreSQL 버전   지원 중인 버전 표에서 선택 (기본: 두 번째 최신 메이저의 최신 마이너)
+    PostgreSQL 버전   15 ~ 19 지원. 범위 밖이면 받기 전에 알리고 계속할지 물음
+                      지원 중인 버전 표에서 선택 (기본: 두 번째 최신 메이저의 최신 마이너)
     설치 모드         single / ha  (ha 면 etcd, Patroni wheel 추가)
     pgmon 포함        Y 권장
+    pgmig 포함        기본 N. Oracle -> PostgreSQL 이관할 때만 Y (modules.lock 에 있을 때만 물음)
+      Oracle 파일     기본 N. oracle_fdw + Instant Client. Y 면 Oracle 라이선스 동의를 다시 물음
+                      소스가 19c 이상이면 23, 11.2 ~ 18c 면 19
+                      넣은 번들을 외부에 전달하려면 Oracle 재배포 조건을 먼저 확인
     의존 rpm 다운로드 Y  (CRB/PowerTools 자동 활성화, sudo 필요)
     pgtune / pgBackRest    항상 포함
 
@@ -176,10 +181,17 @@
     rpm          manifest.json + 기능별 -devel, 의존성까지. 빠진 rpm 은 하나씩 재시도
                  gcc / make / bison / flex 를 끝내 못 받으면 여기서 중단
 
-    pgmon / pgtune  modules.lock 에 고정한 버전의 GitHub 릴리스 + sha256 확인
+    도구 의존성  pgmon / pgtune / pgmig 의 manifest.json 을 읽어 필요한 rpm, extension 을 같이 받음
+                 고른 PG 버전을 지원하지 않는 도구는 알리고 번들에서 제외
+
+    pgmon / pgtune / pgmig  modules.lock 에 고정한 버전의 GitHub 릴리스 + sha256 확인
                  받기 실패 / sha256 불일치면 번들을 만들지 않고 중단
 
-  pgmon / pgtune 버전 바꾸기 (선택)
+  pgmon / pgtune / pgmig 버전 바꾸기
+    자동: 새 릴리스가 나오면 GitHub 의 update-modules 워크플로가 modules.lock 을 바꾸는 PR 을 만듦 -> 확인 후 머지
+          (처음 한 번 Settings > Actions > General > "Allow GitHub Actions to create and approve pull requests" 켜기)
+    직접: $ bash scripts/update_modules_lock.sh      최신 릴리스로 수정 (sha256 까지 확인)
+    특정 버전으로 고정하려면
     1) 릴리스의 .sha256 값 확인
        $ curl -sL https://github.com/naturalTuna/pgmon/releases/download/v1.1.0/pgmon-1.1.0.tar.gz.sha256
     2) modules.lock 의 버전과 sha256 을 같이 수정
@@ -189,6 +201,10 @@
   --verify (선택)
     다운로드 서버에 빌드 환경을 설치하고 PG + extension + pgBackRest 시험 빌드
     extension 빌드가 실패하면 이전 태그로 자동 후퇴, 결과는 VERIFY_REPORT.txt
+
+  pgmig 사용 (넣은 경우, PG 설치 후 PG 서버에서. HA 는 모든 DB 노드에서 build.sh)
+    $ bash tools/pgmig_fdw/build.sh --pg-config <PG설치경로>/bin/pg_config
+    이후 순서는 tools/pgmig/README.txt
 
   결과 확인
     postgresql/BUILD_LOCK.txt          받은 구성 기록 (PG, 기능, extension 태그, pgBackRest, pgmon, pgtune)

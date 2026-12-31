@@ -1,0 +1,68 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 naturalTuna — https://github.com/naturalTuna/pg_project
+# =============================================================
+# pgmon / pgtune / pgmig 새 릴리스가 나오면 modules.lock 을 바꾸는 PR 을 자동으로 만든다  [naturalTuna]
+#   - 매일 06:17 (한국시간) 확인. Actions 탭 → update-modules → Run workflow 로 바로 실행도 가능
+#   - 머지는 하지 않는다. PR 의 CI 결과를 보고 사람이 머지
+#   - 같은 내용의 PR 을 머지하지 않고 닫았으면 다시 만들지 않음 (다음 버전이 나오면 새로 만듦)
+#   - bot/modules-lock 브랜치는 이 워크플로가 덮어쓰므로 직접 수정하지 말 것
+# 한 번만 해 둘 설정: Settings → Actions → General → "Allow GitHub Actions to create and approve pull requests" 체크
+# =============================================================
+name: update-modules
+on:
+  schedule:
+    - cron: "17 21 * * *"
+  workflow_dispatch:
+permissions:
+  contents: write
+  pull-requests: write
+  actions: write        # 봇이 만든 PR 에는 CI 가 자동으로 안 붙으므로 직접 실행시킴
+concurrency:
+  group: update-modules
+
+jobs:
+  update:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+      BRANCH: bot/modules-lock
+      BASE: ${{ github.event.repository.default_branch }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+      - name: 최신 릴리스 확인
+        id: check
+        run: |
+          bash scripts/update_modules_lock.sh > "$RUNNER_TEMP/changes"
+          cat "$RUNNER_TEMP/changes"
+          git diff --quiet -- modules.lock && echo "changed=no" >> "$GITHUB_OUTPUT" || echo "changed=yes" >> "$GITHUB_OUTPUT"
+      - name: PR 만들기 / 갱신
+        if: steps.check.outputs.changed == 'yes'
+        run: |
+          title="modules.lock 갱신: $(paste -sd, "$RUNNER_TEMP/changes" | sed 's/,/, /g')"
+          { echo "새 릴리스가 나와 자동으로 만든 PR 입니다. tarball 을 받아 계산한 sha256 이 릴리스의 .sha256 과 같은 것을 확인했습니다."; echo
+            sed 's/^/- /' "$RUNNER_TEMP/changes"; echo
+            echo "CI 가 통과하면 머지하세요. 이번 버전을 건너뛰려면 PR 을 닫으면 됩니다."; } > "$RUNNER_TEMP/body.md"
+          prs=$(gh pr list --head "$BRANCH" --base "$BASE" --state all --limit 50 --json number,title,state)
+          open=$(jq -r 'map(select(.state=="OPEN"))[0].number // empty' <<< "$prs")
+          if [[ -z "$open" ]] && jq -e --arg t "$title" 'any(.[]; .state=="CLOSED" and .title==$t)' <<< "$prs" >/dev/null; then
+            echo "같은 내용의 PR 을 이미 닫았음 → 만들지 않음"; exit 0
+          fi
+          # 봇 브랜치에 이미 같은 내용이 있으면 다시 올리지 않음
+          pushed=no
+          if ! git fetch -q origin "$BRANCH" 2>/dev/null || ! git diff --quiet FETCH_HEAD -- modules.lock; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git switch -q -C "$BRANCH"
+            git commit -qm "$title" -- modules.lock
+            git push -q --force origin "$BRANCH"; pushed=yes
+          fi
+          if [[ -n "$open" ]]; then
+            gh pr edit "$open" --title "$title" --body-file "$RUNNER_TEMP/body.md"
+          elif ! gh pr create --head "$BRANCH" --base "$BASE" --title "$title" --body-file "$RUNNER_TEMP/body.md"; then
+            echo "::error::PR 을 만들지 못함. Settings → Actions → General → 'Allow GitHub Actions to create and approve pull requests' 를 켜고 다시 실행하세요. 브랜치 $BRANCH 는 올라가 있습니다."
+            exit 1
+          else pushed=yes; fi
+          [[ "$pushed" == no ]] || gh workflow run ci.yml --ref "$BRANCH"

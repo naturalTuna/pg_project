@@ -7,9 +7,9 @@
 #  - 폐쇄망 설치를 위한 패키지 다운로드
 #  - single / HA(Patroni + etcd) 모드 지원
 #  - v3.0: 모듈 분리 구조
-#          pg_installer/, extensions/ 와 별도 레포 모듈(pgmon, pgtune)을
+#          pg_installer/, extensions/ 와 별도 레포 모듈(pgmon, pgtune, pgmig)을
 #          하나의 postgresql/ 디렉토리로 패키징
-#  - pgmon / pgtune 은 modules.lock 에 고정한 릴리스를 받아 sha256 확인 후 사용 (modules.sh)
+#  - pgmon / pgtune / pgmig 는 modules.lock 에 고정한 릴리스를 받아 sha256 확인 후 사용 (modules.sh)
 # ============================================================
 
 set -e
@@ -83,13 +83,14 @@ PY
 fn_catalog_git_exts() {
     #   source == "git" 인 항목만 "이름|repo|git_ref|build|ref_pattern" 으로 출력.
     #   git_ref 가 비었거나 "auto" 면 auto (태그 자동 선택)
-    local catalog="$1"
-    python3 - "$catalog" <<'PY'
+    #   $2.. = 모듈이 필요로 하는 extension. 카탈로그에서 disabled 여도 받는다
+    python3 - "$@" <<'PY'
 import sys, json
 with open(sys.argv[1]) as f:
     m = json.load(f)
+need = set(sys.argv[2:])
 for name, meta in m.get("extensions", {}).items():
-    if meta.get("source") != "git":
+    if meta.get("source") != "git" and not (meta.get("source") == "disabled" and name in need):
         continue
     repo = meta.get("repo", "")
     if not repo:
@@ -98,6 +99,12 @@ for name, meta in m.get("extensions", {}).items():
     ref = meta.get("git_ref", "") or "auto"
     print("|".join([name, repo, ref, meta.get("build", "pgxs"), meta.get("ref_pattern", "")]))
 PY
+}
+
+# 카탈로그의 source (contrib / git / disabled, 없으면 빈 값)
+fn_catalog_source() {
+    python3 -c 'import sys,json
+print(json.load(open(sys.argv[1])).get("extensions", {}).get(sys.argv[2], {}).get("source", ""))' "$1" "$2"
 }
 
 # ── 실행 옵션 ────────────────────────────────────────────────
@@ -113,10 +120,11 @@ while [[ $# -gt 0 ]]; do
             echo "사용법: bash $0 [--verify] [--lock BUILD_LOCK.txt]"
             echo "  --verify     다운로드한 구성으로 이 서버에서 시험 빌드 (PG + extension)"
             echo "               → 폐쇄망에서 빌드 가능한지 미리 확인. 이 서버에 -devel 패키지를 설치함"
-            echo "  --lock FILE  이전에 만든 BUILD_LOCK.txt 와 같은 PG 버전 / 기능 / extension 태그 / pgmon·pgtune 버전으로 받기"
+            echo "  --lock FILE  이전에 만든 BUILD_LOCK.txt 와 같은 PG 버전 / 기능 / extension 태그 / 도구(pgmon·pgtune·pgmig) 버전으로 받기"
             echo "환경변수 (개발용)"
             echo "  PGMON_SRC=/경로   pgmon 릴리스를 받지 않고 로컬 폴더 사용"
             echo "  PGTUNE_SRC=/경로  pgtune 릴리스를 받지 않고 로컬 폴더 사용"
+            echo "  PGMIG_SRC=/경로   pgmig 릴리스를 받지 않고 로컬 폴더 사용"
             exit 0 ;;
         *) echo "알 수 없는 옵션: $1  (도움말: -h)"; exit 1 ;;
     esac
@@ -131,7 +139,7 @@ if [[ -n "${LOCK_FILE}" ]]; then
     [[ -n "${LOCK[PG_VERSION]:-}" ]] || error "lock 파일에 PG_VERSION 이 없습니다: ${LOCK_FILE}"
 fi
 
-# 외부 모듈(pgmon / pgtune) 받기 — 버전과 sha256 은 modules.lock 에 고정
+# 외부 모듈(pgmon / pgtune / pgmig) 받기 — 버전과 sha256 은 modules.lock 에 고정
 # shellcheck source=modules.sh
 source "${SCRIPT_DIR}/modules.sh"
 
@@ -286,6 +294,7 @@ else
     echo ""
     echo "    메이저   최신버전     지원 종료일"
     echo "    ──────   ──────────   ────────────"
+    echo "      19     19.0         2031-11"
     echo "      18     18.4         2030-11-08"
     echo "      17     17.10        2029-11-08"
     echo "      16     16.9         2028-11-09"
@@ -304,7 +313,20 @@ else
 fi
 [[ -z "${PG_VERSION}" ]] && error "버전을 입력해야 합니다."
 PG_MAJOR="${PG_VERSION%%.*}"
+[[ "${PG_MAJOR}" =~ ^[0-9]+$ ]] || error "PostgreSQL 버전 형식이 잘못됐습니다: ${PG_VERSION}"
 info "선택된 버전: PostgreSQL ${PG_VERSION}  (major: ${PG_MAJOR})"
+
+# 미지원 구성을 받기 전에 확인. 입력이 없거나(엔터 / 무인 실행) y 가 아니면 중단
+fn_confirm_unsupported() {
+    local _a=""
+    read -rp "  그래도 계속할까요? [y/N]: " _a || true
+    [[ "${_a,,}" =~ ^(y|yes)$ ]] || error "중단했습니다. 번들은 만들지 않았습니다."
+}
+IFS='|' read -r _st _lo _hi <<< "$(fn_manifest_pg_status "${MODULE_INSTALLER}/manifest.json" "${PG_MAJOR}")"
+if [[ "${_st}" == no ]]; then
+    warn "PostgreSQL ${PG_MAJOR} 은 이 설치 스크립트의 지원 범위(${_lo}~${_hi})가 아닙니다. 설치 / HA 동작을 확인하지 않은 버전입니다."
+    fn_confirm_unsupported
+fi
 
 # ── HA 여부 ──────────────────────────────────────────────────
 echo ""
@@ -317,11 +339,56 @@ echo ""
 read -rp "  pgmon 모니터링 툴도 함께 패키징 하시겠습니까? [Y/n]: " DOWNLOAD_MON
 DOWNLOAD_MON="${DOWNLOAD_MON:-y}"
 
+# ── pgmig 포함 여부 (기본 안 받음) ────────────────────────────
+#   modules.lock 에 없으면(릴리스 전) 묻지 않는다. --lock 에 기록돼 있으면 기본값 Y
+DOWNLOAD_MIG=n
+if fn_module_available pgmig; then
+    _d=n; _p="y/N"; [[ -z "${LOCK[PGMIG]:-}" ]] || { _d=y; _p="Y/n"; }
+    echo ""
+    read -rp "  pgmig (Oracle → PostgreSQL 이관 툴)도 함께 패키징 하시겠습니까? [${_p}]: " DOWNLOAD_MIG || true
+    DOWNLOAD_MIG="${DOWNLOAD_MIG:-${_d}}"
+fi
+
 # ── 외부 모듈 준비 (실패하면 여기서 중단 — 뒤의 긴 다운로드 전에 확인) ──
 #   pgtune 은 항상 패키징 (python3 표준 라이브러리 + psql 만 사용, 추가 설치 없음)
 echo ""
 if [[ "${DOWNLOAD_MON,,}" =~ ^(y|yes)$ ]]; then fn_module_prepare pgmon pgmon.sh; fi
 fn_module_prepare pgtune pgtune.py
+if [[ "${DOWNLOAD_MIG,,}" =~ ^(y|yes)$ ]]; then fn_module_prepare pgmig pgmig.sh; fi
+
+# ── 모듈별 지원 PG 범위 확인 + 필요한 extension 수집 (각 모듈의 manifest.json) ──
+MODULES_SKIPPED=()
+declare -A EXT_NEED=()     # extension → 필요로 하는 모듈들
+for _m in "${MODULE_NAMES[@]}"; do
+    [[ -n "${MODULE_DIR[$_m]:-}" ]] || continue
+    fn_module_check_pg "$_m" "${PG_MAJOR}" || { MODULES_SKIPPED+=("$_m"); continue; }
+    while IFS= read -r _e; do
+        [[ -z "$_e" ]] || EXT_NEED["$_e"]="${EXT_NEED[$_e]:-}${EXT_NEED[$_e]:+, }$_m"
+    done < <(fn_manifest_exts "${MODULE_DIR[$_m]}/manifest.json")
+done
+[[ -n "${MODULE_DIR[pgmon]:-}" ]] || DOWNLOAD_MON=n
+if [[ ${#MODULES_SKIPPED[@]} -gt 0 ]]; then
+    warn "PostgreSQL ${PG_MAJOR} 에서 빠지는 도구: ${MODULES_SKIPPED[*]}"
+    fn_confirm_unsupported
+fi
+
+# ── pgmig: oracle_fdw + Oracle Instant Client (기본 안 받음, 라이선스 동의는 download.sh 가 물음) ──
+PGMIG_CLIENT=""
+if [[ -n "${MODULE_DIR[pgmig]:-}" ]]; then
+    echo ""
+    echo "  pgmig 로 Oracle 에서 이관하려면 PG 서버에 oracle_fdw + Oracle Instant Client 가 필요합니다."
+    echo "  Instant Client 는 Oracle 라이선스에 동의해야 받을 수 있습니다 (Y 를 고르면 동의 여부를 다시 묻습니다)."
+    read -rp "  지금 함께 받으시겠습니까? [y/N]: " _a || true
+    if [[ "${_a,,}" =~ ^(y|yes)$ ]]; then
+        _c="${LOCK[PGMIG_ORACLE_CLIENT]:-23}"
+        read -rp "  소스 Oracle 버전: 19c 이상이면 23, 11.2 ~ 18c 면 19 [${_c}]: " PGMIG_CLIENT || true
+        PGMIG_CLIENT="${PGMIG_CLIENT:-${_c}}"
+        [[ "${PGMIG_CLIENT}" =~ ^(23|19)$ ]] || error "23 또는 19 를 입력하세요."
+        fn_pgmig_fdw_download "${PGMIG_CLIENT}"
+    else
+        info "Oracle 파일은 받지 않음 (나중에: bash tools/pgmig/fdw/download.sh)"
+    fi
+fi
 
 echo ""
 echo -e "${BOLD}╔══════════════════════════════════════════════╗${NC}"
@@ -334,7 +401,16 @@ echo -e "${BOLD}║${NC}  pgmon      : Y  (${MODULE_VER[pgmon]})"
 else
 echo -e "${BOLD}║${NC}  pgmon      : N"
 fi
+if [[ -n "${MODULE_DIR[pgtune]:-}" ]]; then
 echo -e "${BOLD}║${NC}  pgtune     : Y  (${MODULE_VER[pgtune]}, 규칙 기반 튜닝)"
+else
+echo -e "${BOLD}║${NC}  pgtune     : N  (PG ${PG_MAJOR} 미지원)"
+fi
+if [[ -n "${MODULE_DIR[pgmig]:-}" ]]; then
+echo -e "${BOLD}║${NC}  pgmig      : Y  (${MODULE_VER[pgmig]}, Oracle 파일: ${PGMIG_CLIENT:-없음})"
+else
+echo -e "${BOLD}║${NC}  pgmig      : N"
+fi
 echo -e "${BOLD}║${NC}  pgBackRest : Y  (설치 시 백업 방식 선택지 — 소스 + 빌드 rpm)"
 echo -e "${BOLD}║${NC}  시험 빌드  : $([[ ${VERIFY} == true ]] && echo 'Y (--verify)' || echo 'N')"
 [[ -n "${LOCK_FILE}" ]] && echo -e "${BOLD}║${NC}  lock       : ${LOCK_FILE}"
@@ -439,12 +515,15 @@ for pkg in "${FEATURE_RPMS[@]}"; do _RPM_MAP["$pkg"]=1; done
 info "pg_installer 요구 패키지 (PG${PG_MAJOR}): $(fn_manifest_rpms "${MODULE_INSTALLER}/manifest.json" "${PG_MAJOR}" | tr '\n' ' ')"
 [[ ${#FEATURE_RPMS[@]} -gt 0 ]] && info "기능별 패키지: ${FEATURE_RPMS[*]}"
 
-if [[ "${DOWNLOAD_MON,,}" =~ ^(y|yes)$ ]] && [[ -f "${MODULE_DIR[pgmon]}/manifest.json" ]]; then
+for _m in "${MODULE_NAMES[@]}"; do      # 포함하는 모듈의 rpm (manifest.json 이 없는 예전 버전은 건너뜀)
+    [[ -f "${MODULE_DIR[$_m]:-/nonexistent}/manifest.json" ]] || continue
+    _mrpm=$(fn_manifest_rpms "${MODULE_DIR[$_m]}/manifest.json" "${PG_MAJOR}")
+    [[ -n "${_mrpm}" ]] || continue
     while IFS= read -r pkg; do
         [[ -n "$pkg" ]] && _RPM_MAP["$pkg"]=1
-    done < <(fn_manifest_rpms "${MODULE_DIR[pgmon]}/manifest.json")
-    info "pgmon 요구 패키지: $(fn_manifest_rpms "${MODULE_DIR[pgmon]}/manifest.json" | tr '\n' ' ')"
-fi
+    done <<< "${_mrpm}"
+    info "${_m} 요구 패키지: ${_mrpm//$'\n'/ }"
+done
 
 PKG_LIST=()
 for pkg in "${!_RPM_MAP[@]}"; do
@@ -640,10 +719,17 @@ if [[ -f "${EXT_CATALOG}" ]]; then
             warn "  ✘ ${_ext_name} ${_first} 다운로드 실패 — repo(${_ext_repo}) / 태그 확인"
             _ext_fail=$((_ext_fail + 1))
         fi
-    done < <(fn_catalog_git_exts "${EXT_CATALOG}")
+    done < <(fn_catalog_git_exts "${EXT_CATALOG}" "${!EXT_NEED[@]}")
 
     info "extension 소스 ${_ext_count}개 패키징 완료 → ${EXT_SRC_DIR}/"
     if [[ ${_ext_fail} -gt 0 ]]; then warn "실패 ${_ext_fail}개 — 위 로그 확인"; fi
+
+    # 모듈이 필요로 하는 extension 이 이 PG 메이저용으로 준비됐는지 (contrib 는 PG 소스에 포함)
+    for _e in "${!EXT_NEED[@]}"; do
+        [[ -z "${EXT_FINAL[$_e]:-}" ]] || continue
+        [[ "$(fn_catalog_source "${EXT_CATALOG}" "$_e")" == contrib ]] && continue
+        warn "${EXT_NEED[$_e]} 에 필요한 ${_e} 를 PostgreSQL ${PG_MAJOR} 용으로 준비하지 못했습니다 → 그 extension 을 쓰는 기능은 동작하지 않습니다."
+    done
 else
     warn "extension 카탈로그가 없습니다 (${EXT_CATALOG}). extension 다운로드를 건너뜁니다."
 fi
@@ -1049,6 +1135,7 @@ MONEOF
         info "pgmon 패키징 완료 → ${MON_PGMON_DIR}/"
         ;;
     n|no)
+        rm -rf "${WORK_DIR}/monitoring"      # 같은 폴더에 예전에 만든 것이 남아 섞이지 않게
         info "pgmon 패키징을 건너뜁니다."
         ;;
 esac
@@ -1080,9 +1167,35 @@ fi
 # ============================================================
 step "8. pgtune 패키징"
 div
-fn_module_install pgtune "${WORK_DIR}/tools/pg_tune"
-info "pgtune ${MODULE_VER[pgtune]} 복사 완료 → ${WORK_DIR}/tools/pg_tune/"
-info "  pgmon Statement 화면 [t] 튜닝에서 자동으로 찾아 사용합니다."
+if [[ -n "${MODULE_DIR[pgtune]:-}" ]]; then
+    fn_module_install pgtune "${WORK_DIR}/tools/pg_tune"
+    info "pgtune ${MODULE_VER[pgtune]} 복사 완료 → ${WORK_DIR}/tools/pg_tune/"
+    info "  pgmon Statement 화면 [t] 튜닝에서 자동으로 찾아 사용합니다."
+else
+    rm -rf "${WORK_DIR}/tools/pg_tune"
+    info "pgtune 패키징을 건너뜁니다 (PG ${PG_MAJOR} 미지원)."
+fi
+
+# ============================================================
+#  8-B. pgmig 복사 (선택) — 설치 스크립트는 건드리지 않음. 이관할 때만 PG 서버에서 직접 실행
+#     tools/pgmig/       이관 툴
+#     tools/pgmig_fdw/   oracle_fdw 소스 + Instant Client + build.sh (받기로 한 경우만)
+# ============================================================
+rm -rf "${WORK_DIR}/tools/pgmig_fdw"
+if [[ -n "${MODULE_DIR[pgmig]:-}" ]]; then
+    step "8-B. pgmig 패키징"
+    div
+    fn_module_install pgmig "${WORK_DIR}/tools/pgmig"
+    info "pgmig ${MODULE_VER[pgmig]} 복사 완료 → ${WORK_DIR}/tools/pgmig/  (사용법: README.txt)"
+    if [[ -n "${PGMIG_CLIENT}" ]]; then
+        cp -r "${MODULES_TMP}/pgmig_fdw" "${WORK_DIR}/tools/pgmig_fdw"
+        info "oracle_fdw + Instant Client ${PGMIG_CLIENT} → ${WORK_DIR}/tools/pgmig_fdw/"
+        info "  PG 설치 후: bash tools/pgmig_fdw/build.sh --pg-config <PG설치경로>/bin/pg_config  (HA 는 모든 DB 노드에서)"
+        warn "Oracle Instant Client 가 들어 있는 번들입니다. 외부에 전달하기 전에 Oracle 재배포 조건을 확인하세요."
+    fi
+else
+    rm -rf "${WORK_DIR}/tools/pgmig"
+fi
 
 # ── PKG 의 rpm 이 받은 그대로 남아 있는지 확인 (사라진 채로 폐쇄망에 반입되는 것 방지) ──
 _pkg_now=$(find "${WORK_DIR}/PKG" -name '*.rpm' 2>/dev/null | wc -l)
@@ -1106,6 +1219,7 @@ LOCK_OUT="${WORK_DIR}/BUILD_LOCK.txt"
     [[ -n "${PGBR_REF}" ]] && echo "PGBACKREST=${PGBR_REF}"
     [[ -n "${PGB_REF}" ]] && echo "PGBOUNCER=${PGB_REF}"
     fn_module_lock_lines
+    [[ -z "${PGMIG_CLIENT}" ]] || echo "PGMIG_ORACLE_CLIENT=${PGMIG_CLIENT}"
     echo "# ── sha256 (--lock 재다운로드 시 같은지 대조: 태그 이동 / 변조 감지) ──"
     for _f in "${EXT_SRC_DIR}"/*.tar.gz; do
         [[ -f "${_f}" ]] || continue
@@ -1180,9 +1294,11 @@ fi
 if [[ -d "${WORK_DIR}/lib" ]]; then
     echo -e "${BOLD}║${NC}  ├── lib/  (설치 스크립트 모듈)"
 fi
-if [[ -d "${WORK_DIR}/tools/pg_tune" ]]; then
+if [[ -d "${WORK_DIR}/tools" ]]; then
     echo -e "${BOLD}║${NC}  ├── tools/"
-    echo -e "${BOLD}║${NC}  │   └── pg_tune/"
+    for _d in "${WORK_DIR}"/tools/*/; do
+        [[ -d "${_d}" ]] && echo -e "${BOLD}║${NC}  │   ├── $(basename "${_d}")/"
+    done
 fi
 for _i in "${!_root_files[@]}"; do
     if (( _i == _has_root - 1 )); then

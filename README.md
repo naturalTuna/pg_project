@@ -7,9 +7,10 @@
 | | |
 |---|---|
 | 대상 OS | RHEL 계열 8/9 (Rocky, Alma), x86_64 |
+| 대상 PostgreSQL | 15 ~ 19 (CI 로 확인하는 범위, `pg_installer/manifest.json`) |
 | 설치 모드 | `single` (1대) / `ha` (etcd 서버 + Primary + Standby, Patroni) |
 | 백업 | `basebackup` (pg_basebackup + 아카이브) / `pgbackrest` (HA 는 etcd 서버가 저장소) |
-| 운영 도구 | [**pgmon**](https://github.com/naturalTuna/pgmon) (터미널 모니터링 + 알림) · [**pgtune**](https://github.com/naturalTuna/pgtune) (규칙 기반 쿼리 튜너) — 별도 레포, 릴리스를 받아 번들에 포함 |
+| 운영 도구 | [**pgmon**](https://github.com/naturalTuna/pgmon) (터미널 모니터링 + 알림) · [**pgtune**](https://github.com/naturalTuna/pgtune) (규칙 기반 쿼리 튜너) · [**pgmig**](https://github.com/naturalTuna/pgmig) (Oracle → PG 이관, 선택) — 별도 레포, 릴리스를 받아 번들에 포함 |
 | 문서 | [`docs/`](docs) — 아키텍처(그림) · 설치 · 운영 가이드 (txt + pdf) · [pgmon 가이드](https://github.com/naturalTuna/pgmon/blob/main/docs/pgmon_가이드.txt) |
 
 ---
@@ -58,7 +59,7 @@ flowchart LR
 
 ```bash
 git clone https://github.com/naturalTuna/pg_project.git && cd pg_project
-bash pg_download.sh                          # PG 버전 / single·ha / pgmon 여부 질문
+bash pg_download.sh                          # PG 버전 / single·ha / pgmon · pgmig 여부 질문
 bash pg_download.sh --verify                 # (선택) 이 서버에서 시험 빌드까지 (설치 아님, 임시 경로에 빌드 후 삭제)
 bash pg_download.sh --lock BUILD_LOCK.txt    # (선택) 예전과 같은 구성으로 다시 받기
 tar -czf postgresql.tar.gz postgresql/
@@ -140,7 +141,7 @@ pgmon `3) Statement` 에서 `t` → 번호를 고르면 pgtune 이 바로 튜닝
 ```
 pg_project/
 ├── pg_download.sh            [인터넷 서버] 패키징
-├── modules.lock              pgmon / pgtune 버전 + sha256 고정
+├── modules.lock              pgmon / pgtune / pgmig 버전 + sha256 고정
 ├── modules.sh                위 릴리스 받기 / 검증 (pg_download.sh 가 사용)
 ├── pg_installer/
 │   ├── postgresql_install.sh [폐쇄망] 설치 진입점 (single / ha)
@@ -176,16 +177,22 @@ postgresql/
 └── tools/pg_tune/          pgtune 릴리스
 ```
 
-### pgmon / pgtune 버전
+### 도구(pgmon / pgtune / pgmig) 버전과 의존성
 
 `modules.lock` 에 고정한 릴리스를 받아 sha256 을 확인한 뒤 넣습니다. 받지 못하거나 값이 다르면 번들을 만들지 않고 중단합니다.
 
 ```bash
-# 버전 올리기: 릴리스의 .sha256 값을 확인해서 modules.lock 의 버전과 sha256 을 같이 수정
+# 버전 올리기 (아래 자동 PR 대신 직접 할 때): modules.lock 을 최신 릴리스로 수정
+bash scripts/update_modules_lock.sh
+# 특정 버전의 sha256 확인
 curl -sL https://github.com/naturalTuna/pgmon/releases/download/v1.1.0/pgmon-1.1.0.tar.gz.sha256
 # 개발용: 릴리스 대신 로컬 폴더 사용
 PGMON_SRC=~/work/pgmon PGTUNE_SRC=~/work/pgtune bash pg_download.sh
 ```
+
+- **지원 PG 범위 / 의존성**: 각 도구의 `manifest.json` (`requires.pg` · `rpm` · `extensions`) 을 읽습니다. 고른 PG 버전에 맞는 rpm / extension 을 같이 받고, 지원하지 않는 도구는 긴 다운로드 전에 알린 뒤 번들에서 뺍니다.
+- **자동 갱신**: `update-modules` 워크플로가 매일 새 릴리스를 확인해 `modules.lock` 을 바꾸는 PR 을 만듭니다 (머지는 직접). 처음 한 번 Settings → Actions → General → *Allow GitHub Actions to create and approve pull requests* 를 켜야 합니다.
+- **pgmig**: 기본값은 "안 받음". `modules.lock` 에 있을 때만 묻습니다. oracle_fdw + Oracle Instant Client 는 따로 묻고, Oracle 라이선스 동의는 `pgmig/fdw/download.sh` 가 직접 확인합니다. 결과는 `tools/pgmig/`, `tools/pgmig_fdw/`.
 
 ---
 
@@ -232,15 +239,15 @@ PG_BIN=/usr/lib/postgresql/18/bin bash pg_installer/tests/test_single_auth.sh   
 PG_BIN=... ETCD_BIN=/path/etcd bash pg_installer/tests/test_ha_patroni.sh          # etcd + Patroni 2노드 (생성된 patroni.yml 그대로)
 PG_BIN=... bash pg_installer/tests/test_hba_migrate.sh                             # 예전 설치본 trust → scram 전환
 bash pg_installer/tests/test_checksums.sh                                          # 무결성 검증 (네트워크 불필요)
-bash pg_installer/tests/test_modules.sh                                            # pgmon / pgtune 받기 · 검증 · 오버라이드 (--online: 실제 릴리스까지)
+bash pg_installer/tests/test_modules.sh                                            # 도구 받기 · 검증 · 지원 PG 범위 · 자동 갱신 (--online: 실제 릴리스까지)
 PG_BIN=... PGB_TARBALL=/path/pgbouncer-x.y.z.tar.gz bash pg_installer/tests/test_pgbouncer.sh  # pgbouncer 빌드 → 기본 비활성 → enable → scram 접속 → disable
 bash pg_installer/tests/test_node_watch.sh                                         # 재부팅 감지 (ssh/curl 대역)
 PG_BIN=... bash pg_installer/tests/test_uninstall.sh                               # 삭제: dry-run / 범위 / 정지 / 보호장치 / HA 순서
 sudo bash pg_installer/tests/test_vip_dad.sh                                       # VIP 중복 감지 (netns 로 같은 L2 노드 2대, root 필요)
 ```
 
-PR 을 올리거나 main 에 머지되면 GitHub Actions 가 위 테스트를 전부 자동으로 돌립니다 (`.github/workflows/ci.yml`, PG 18 기준).
-rpm 다운로드와 실서버 HA 설치는 자동으로 확인하지 않습니다. pgmon / pgtune 자체 테스트는 각 레포의 CI 에서 돌립니다.
+PR 을 올리거나 main 에 머지되면 GitHub Actions 가 위 테스트를 전부 자동으로 돌립니다 (`.github/workflows/ci.yml`, 실제 PG 테스트는 15 ~ 19).
+rpm 다운로드와 실서버 HA 설치는 자동으로 확인하지 않습니다. pgmon / pgtune / pgmig 자체 테스트는 각 레포의 CI 에서 돌립니다.
 
 ## 검증 상태
 
