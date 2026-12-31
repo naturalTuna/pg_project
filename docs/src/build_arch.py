@@ -112,7 +112,7 @@ def fig_overview():
     b.append(box(10, 40, 210, 250, "인터넷 서버", ["(설치 서버와 같은 OS/메이저)"], "inet", sub="다운로드"))
     b.append(chip(25, 100, 180, "bash pg_download.sh", "inet", bold=True))
     for i, s in enumerate(["PG 소스 + 의존 rpm (PKG)", "extension 소스 (git 태그)", "pgBackRest 소스",
-                           "etcd + Patroni wheel (ha)", "pgmon / pg_tune", "BUILD_LOCK.txt"]):
+                           "etcd + Patroni wheel (ha)", "pgmon / pgtune", "BUILD_LOCK.txt"]):
         b.append(text(30, 145 + i * 22, "• " + s, 11))
     # 반입
     b.append(arrow([(220, 165), (300, 165)], "반입", lx=260, ly=152))
@@ -132,9 +132,9 @@ def fig_overview():
     # 운영 도구
     b.append(box(315, 260, 420, 115, "운영", [], "plain"))
     b.append(chip(330, 290, 190, "pgmon  (TUI + 수집 데몬)", "repo"))
-    b.append(chip(530, 290, 190, "pg_tune  (규칙 기반 튜너)", "repo"))
+    b.append(chip(530, 290, 190, "pgtune  (규칙 기반 튜너)", "repo"))
     b.append(text(330, 335, "pgmon: 대시보드·세션·Statement·Vacuum·Alert·복제", 10.5))
-    b.append(text(330, 355, "pg_tune: EXPLAIN 규칙 진단 → hypopg / pg_hint_plan 검증", 10.5))
+    b.append(text(330, 355, "pgtune: EXPLAIN 규칙 진단 → hypopg / pg_hint_plan 검증", 10.5))
     b.append(arrow([(395, 165), (395, 260)], dash=True))
     b.append(arrow([(540, 240), (540, 260)], dash=True))
     return svg(760, 400, "".join(b))
@@ -156,7 +156,7 @@ def fig_package():
         ("installer/etcd-*.tar.gz", "etcd (ha)"),
         ("installer/patroni_pkgs.tar.gz", "Patroni wheel (ha)"),
         ("monitoring/pgmon/", "pgmon"),
-        ("tools/pg_tune/", "pg_tune"),
+        ("tools/pg_tune/", "pgtune"),
     ]
     for i, (a, c) in enumerate(rows):
         y = 50 + i * 22
@@ -200,9 +200,9 @@ def fig_single():
     b.append(text(255, 162, "로컬 저장소 /pgbackup/pgbackrest", 10))
     b.append(text(255, 177, "full/diff 크론 · pgbr_restore.sh", 10))
     b.append(chip(25, 150, 200, "~/.postgresrc  (env + alias)", "plain"))
-    b.append(chip(25, 182, 200, "(선택) pgmon / pg_tune", "plain"))
+    b.append(chip(25, 182, 200, "(선택) pgmon / pgtune", "plain"))
     b.append(text(25, 236, "pgmon 저장소 DB 도 이렇게 single 로 설치 (보통 etcd 서버에)", 10, color=MUTED))
-    b.append(box(520, 70, 230, 120, "앱", ["psql / JDBC → :5432", "", "로컬 접속은 trust (기본)", "외부는 scram-sha-256"], "app"))
+    b.append(box(520, 70, 230, 120, "앱", ["psql / JDBC → :5432", "", "로컬 / 외부 접속 모두", "scram-sha-256"], "app"))
     b.append(arrow([(520, 110), (490, 110)]))
     return svg(760, 260, "".join(b))
 
@@ -456,7 +456,7 @@ def fig_pgmon():
     b = []
     b.append(box(10, 10, 330, 270, "pgmon 서버 (보통 etcd 서버)", [], "repo"))
     b.append(chip(25, 48, 300, "pgmon.sh  (터미널 화면)", "repo", bold=True))
-    b.append(text(30, 88, "1 대시보드 2 세션 3 Statement(→pg_tune)", 10.3))
+    b.append(text(30, 88, "1 대시보드 2 세션 3 Statement(→pgtune)", 10.3))
     b.append(text(30, 104, "4 Vacuum 5 Object 6 Alert 7 설정 8 Report 9 복제", 10.3))
     b.append(chip(25, 120, 300, "collector (DB 별 1개, setsid 상주)", "repo"))
     b.append(text(30, 160, "pgmon_ctl.sh start/stop/status/cron-install", 10.3))
@@ -554,18 +554,18 @@ def build_html():
     S.append("""<div class="cover">
 <div class="ctitle">pg_project 아키텍처 가이드</div>
 <div class="csub">폐쇄망 PostgreSQL 설치 · HA · 백업 · 모니터링 · 튜닝 — 그림으로 보는 구성</div>
-<div class="cmeta">naturalTuna/pg_project · RHEL 계열 8/9 (Rocky, Alma) x86_64 · 2026-11</div>
+<div class="cmeta">naturalTuna/pg_project · RHEL 계열 8/9 (Rocky, Alma) x86_64 · 2026-12</div>
 <div class="toc"><b>목차</b><ol>
 <li>한눈에 보기</li><li>패키지 (pg_download.sh)</li><li>single 구성</li><li>HA 구성</li>
 <li>HA 설치 흐름</li><li>장애 시 동작</li><li>안전장치 (split-brain / 유실 방지)</li><li>VIP 3중 관리</li>
-<li>백업 — basebackup vs pgBackRest</li><li>노드 추가 / DR</li><li>모니터링 — pgmon</li><li>쿼리 튜닝 — pg_tune</li>
+<li>백업 — basebackup vs pgBackRest</li><li>노드 추가 / DR</li><li>모니터링 — pgmon</li><li>쿼리 튜닝 — pgtune</li>
 <li>포트 · 디렉토리</li></ol>
 <p class="note">같이 보기: 설치가이드(명령어, 체크리스트) · 운영가이드(일상 점검, 장애 대응) · pgmon 가이드(github.com/naturalTuna/pgmon)</p></div>
 </div>""")
 
     S.append('<h1>1. 한눈에 보기</h1>')
     S.append('<p>인터넷이 되는 서버에서 설치에 필요한 모든 것을 <code>postgresql/</code> 한 디렉토리로 모으고, 그걸 폐쇄망으로 옮겨 '
-             '<b>소스 빌드 → initdb → 튜닝 → 백업 → (HA) Patroni 구성</b>까지 스크립트 한 번으로 끝낸다. 운영은 pgmon(모니터링)과 pg_tune(튜닝)으로.</p>')
+             '<b>소스 빌드 → initdb → 튜닝 → 백업 → (HA) Patroni 구성</b>까지 스크립트 한 번으로 끝낸다. 운영은 pgmon(모니터링)과 pgtune(튜닝)으로.</p>')
     S.append(fig(fig_overview(), "그림 1. 전체 흐름"))
 
     S.append('<h1>2. 패키지 (pg_download.sh)</h1>')
@@ -624,9 +624,9 @@ def build_html():
     S.append('<p>psql + bash 만으로 동작하는 터미널 모니터링. 수집은 DB 별 collector 프로세스가 하고(root 불필요), 데이터는 저장소 DB <code>pgmon</code> 에 쌓는다.</p>')
     S.append(fig(fig_pgmon(), "그림 11. pgmon 구조"))
 
-    S.append('<h1>12. 쿼리 튜닝 — pg_tune</h1>')
+    S.append('<h1>12. 쿼리 튜닝 — pgtune</h1>')
     S.append('<p>AI 없이 규칙 진단 + 실제 검증. pgmon Statement 화면에서 <code>t</code> → 번호로 바로 실행하거나 CLI 로 쓴다.</p>')
-    S.append(fig(fig_pgtune(), "그림 12. pg_tune tune 파이프라인"))
+    S.append(fig(fig_pgtune(), "그림 12. pgtune tune 파이프라인"))
     S.append("""<table>
 <tr><th>진단 규칙 (예)</th><th>조치 방향</th></tr>
 <tr><td>대부분 버리는 Seq Scan / 인덱스 후 Filter 로 대부분 버림</td><td>단일 · 복합 인덱스 후보 (hypopg 로 검증)</td></tr>
@@ -642,12 +642,21 @@ def build_html():
     S.append(ports_table())
     S.append('<h2>설치 후 디렉토리 (기본값)</h2>')
     S.append(dirs_table())
-    S.append("""<h2>보안 기본값 — 운영 전 반드시 변경</h2>
+    S.append("""<h2>보안 기본값</h2>
+<table>
+<tr><th>항목</th><th>지금 설치본</th></tr>
+<tr><td>pg_hba</td><td>전부 <b>scram-sha-256</b> (trust 없음, 로컬 소켓 포함). 복제 허용은 노드 IP <code>/32</code> 만</td></tr>
+<tr><td>superuser / 복제 유저 비밀번호</td><td>설치 때 입력, 비우면 24자 자동 생성 → 설치 계정 <code>~/.pgpass</code> (0600)</td></tr>
+<tr><td>Patroni REST API</td><td>쓰기 API(switchover / restart / config)는 인증 필요. GET 헬스체크는 인증 없음</td></tr>
+<tr><td>pgmon 저장소 role</td><td>기본 비밀번호 없음. <code>pgmon_writer</code> 만 로그인 가능하고 비밀번호는 최초 실행 때 입력</td></tr>
+</table>
+<h2>운영 전 확인</h2>
 <ul>
-<li>single: initdb 기본이라 <b>로컬 접속 trust</b> → postgres 패스워드 설정, pg_hba 조정</li>
-<li>HA: patroni.yml superuser 패스워드 <code>postgres</code>, 노드 IP 기준 <b>/24 trust</b> → 변경 / 범위 축소</li>
-<li>pgmon role 패스워드 = role 이름 → 변경</li>
-<li>설치 계정 sudo NOPASSWD: ALL → 운영 시 systemctl patroni, ip, arping 정도로 축소 가능 (운영가이드 참고)</li>
+<li>비밀번호를 자동 생성했으면 <code>~/.pgpass</code> 의 값을 따로 보관</li>
+<li>방화벽: 8008 은 노드 / etcd 서버만, 2379·2380 은 etcd 노드끼리만 (etcd 인증 / TLS 는 미적용)</li>
+<li>설치 계정 sudo NOPASSWD: ALL → 운영 시 systemctl patroni, ip, arping 정도로 축소 가능 (운영가이드 2-1)</li>
+<li><b>예전 버전으로 설치한 노드</b>: pg_hba 에 trust, superuser 비밀번호 <code>postgres</code> 가 남아 있을 수 있음 → 레포의 <code>pg_installer/tools/hba_trust_to_scram.sh</code> 로 점검 (운영가이드 2-2)</li>
+<li><b>2026-11 이전 pgmon 저장소</b>: role 비밀번호가 role 이름과 같을 수 있음 → pgmon 가이드 9장 ②</li>
 </ul>""")
     return S
 
