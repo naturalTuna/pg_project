@@ -1,4 +1,5 @@
 # pgmon 실행 산출물 (접속 정보 / 로그 / 상태 파일)
+#   pg_mon/ 은 naturalTuna/pgmon 으로 분리됐지만, 예전 클론에 남은 pgmon.conf(비밀번호)가 커밋되지 않게 유지
 pg_mon/conf/*
 !pg_mon/conf/*.sample
 # pg_download.sh 결과물

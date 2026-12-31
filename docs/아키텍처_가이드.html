@@ -29,7 +29,7 @@ ul { margin: 4px 0 8px 18px; padding: 0; }
 <li>HA 설치 흐름</li><li>장애 시 동작</li><li>안전장치 (split-brain / 유실 방지)</li><li>VIP 3중 관리</li>
 <li>백업 — basebackup vs pgBackRest</li><li>노드 추가 / DR</li><li>모니터링 — pgmon</li><li>쿼리 튜닝 — pg_tune</li>
 <li>포트 · 디렉토리</li></ol>
-<p class="note">같이 보기: 설치가이드(명령어, 체크리스트) · 운영가이드(일상 점검, 장애 대응) · pgmon_가이드</p></div>
+<p class="note">같이 보기: 설치가이드(명령어, 체크리스트) · 운영가이드(일상 점검, 장애 대응) · pgmon 가이드(github.com/naturalTuna/pgmon)</p></div>
 </div>
 <h1>1. 한눈에 보기</h1>
 <p>인터넷이 되는 서버에서 설치에 필요한 모든 것을 <code>postgresql/</code> 한 디렉토리로 모으고, 그걸 폐쇄망으로 옮겨 <b>소스 빌드 → initdb → 튜닝 → 백업 → (HA) Patroni 구성</b>까지 스크립트 한 번으로 끝낸다. 운영은 pgmon(모니터링)과 pg_tune(튜닝)으로.</p>

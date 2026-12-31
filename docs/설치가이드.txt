@@ -1,12 +1,12 @@
 ================================================================================
   pg_project  설치 가이드
 ================================================================================
-  대상      : naturalTuna/pg_project  (2026-11 기준: pg_tune, pgBackRest 포함)
+  대상      : naturalTuna/pg_project  (2026-12 기준: pgmon / pgtune 은 별도 레포 릴리스 사용)
   OS        : RHEL 계열 8/9 (Rocky, Alma), x86_64
   작성일    : 2026-11-09
   같이 보기 : 아키텍처_가이드.pdf  (그림으로 보는 구성 / 장애 동작)
               운영가이드.txt       (설치 후 관리 / 장애 대응)
-              pgmon_가이드.txt     (모니터링 상세)
+              pgmon 가이드         (모니터링 상세)  https://github.com/naturalTuna/pgmon 의 docs/
 
   목차
     1. 구성 요소
@@ -28,7 +28,7 @@
 ================================================================================
 
   pg_download.sh           [인터넷 서버] PG 소스, 의존 rpm, extension, pgBackRest,
-                           etcd, Patroni wheel, pgmon, pg_tune 을 postgresql/ 로 패키징
+                           etcd, Patroni wheel, pgmon, pgtune 을 postgresql/ 로 패키징
   postgresql_install.sh    [폐쇄망 서버] 소스 빌드 -> initdb -> 튜닝 -> 백업 -> (HA) Patroni
     lib/common.sh            출력, conf 생성, rpm 설치, PG/extension 빌드
     lib/input.sh             입력 / 응답 파일 / 확인 화면
@@ -164,7 +164,7 @@
     설치 모드         single / ha  (ha 면 etcd, Patroni wheel 추가)
     pgmon 포함        Y 권장
     의존 rpm 다운로드 Y  (CRB/PowerTools 자동 활성화, sudo 필요)
-    pg_tune / pgBackRest   항상 포함
+    pgtune / pgBackRest    항상 포함
 
   자동으로 정하는 것
     빌드 기능    받은 PG 소스의 configure 를 읽어 지원하는 옵션만 켬
@@ -176,12 +176,22 @@
     rpm          manifest.json + 기능별 -devel, 의존성까지. 빠진 rpm 은 하나씩 재시도
                  gcc / make / bison / flex 를 끝내 못 받으면 여기서 중단
 
+    pgmon / pgtune  modules.lock 에 고정한 버전의 GitHub 릴리스 + sha256 확인
+                 받기 실패 / sha256 불일치면 번들을 만들지 않고 중단
+
+  pgmon / pgtune 버전 바꾸기 (선택)
+    1) 릴리스의 .sha256 값 확인
+       $ curl -sL https://github.com/naturalTuna/pgmon/releases/download/v1.1.0/pgmon-1.1.0.tar.gz.sha256
+    2) modules.lock 의 버전과 sha256 을 같이 수정
+    GitHub 릴리스를 못 받는 서버면 따로 받아 푼 폴더를 지정 (sha256 은 직접 확인)
+       $ PGMON_SRC=/경로/pgmon-1.1.0 PGTUNE_SRC=/경로/pgtune-0.3.0 bash pg_download.sh
+
   --verify (선택)
     다운로드 서버에 빌드 환경을 설치하고 PG + extension + pgBackRest 시험 빌드
     extension 빌드가 실패하면 이전 태그로 자동 후퇴, 결과는 VERIFY_REPORT.txt
 
   결과 확인
-    postgresql/BUILD_LOCK.txt          받은 구성 기록 (PG, 기능, extension 태그, pgBackRest)
+    postgresql/BUILD_LOCK.txt          받은 구성 기록 (PG, 기능, extension 태그, pgBackRest, pgmon, pgtune)
     postgresql/PKG/                    rpm 들  ->  ls postgresql/PKG | wc -l  (수백 개가 정상)
     postgresql/installer/              PG 소스, extensions/, pgbackrest/, (ha) etcd, patroni_pkgs
     postgresql/VERIFY_REPORT.txt       (--verify 시)
@@ -411,7 +421,7 @@
    [ ] cat ~/.pgpass (0600) 의 패스워드를 별도 보관 (자동 생성했으면 여기에만 있음)
    [ ] 방화벽: 5432(앱/노드), 8008(노드/etcd 서버만), 2379/2380(etcd 노드끼리만)
    [ ] pgmon 저장소 role: 지금 설치본은 기본 비밀번호 없음 (pgmon_writer 비밀번호는 최초 실행 때 입력)
-       2026-11 이전 설치본은 비밀번호 = role 이름일 수 있음 -> 확인 / 변경 (pgmon_가이드 9장 ②)
+       2026-11 이전 설치본은 비밀번호 = role 이름일 수 있음 -> 확인 / 변경 (pgmon 가이드 9장 ②)
    [ ] 예전 버전으로 설치한 노드가 있으면: bash tools/hba_trust_to_scram.sh  (점검만, 운영가이드 2-2)
 
 

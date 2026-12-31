@@ -7,8 +7,9 @@
 #  - 폐쇄망 설치를 위한 패키지 다운로드
 #  - single / HA(Patroni + etcd) 모드 지원
 #  - v3.0: 모듈 분리 구조
-#          pg_installer/, pg_mon/, extensions/ 를 개별 개발 후
-#          이 스크립트가 읽어서 하나의 postgresql/ 디렉토리로 패키징
+#          pg_installer/, extensions/ 와 별도 레포 모듈(pgmon, pgtune)을
+#          하나의 postgresql/ 디렉토리로 패키징
+#  - pgmon / pgtune 은 modules.lock 에 고정한 릴리스를 받아 sha256 확인 후 사용 (modules.sh)
 # ============================================================
 
 set -e
@@ -18,7 +19,6 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 # ── 모듈 경로 ────────────────────────────────────────────────
 MODULE_INSTALLER="${SCRIPT_DIR}/pg_installer"
-MODULE_MON="${SCRIPT_DIR}/pg_mon"
 MODULE_EXT="${SCRIPT_DIR}/extensions"
 EXT_CATALOG="${MODULE_EXT}/manifest.json"
 
@@ -113,7 +113,10 @@ while [[ $# -gt 0 ]]; do
             echo "사용법: bash $0 [--verify] [--lock BUILD_LOCK.txt]"
             echo "  --verify     다운로드한 구성으로 이 서버에서 시험 빌드 (PG + extension)"
             echo "               → 폐쇄망에서 빌드 가능한지 미리 확인. 이 서버에 -devel 패키지를 설치함"
-            echo "  --lock FILE  이전에 만든 BUILD_LOCK.txt 와 같은 PG 버전 / 기능 / extension 태그로 받기"
+            echo "  --lock FILE  이전에 만든 BUILD_LOCK.txt 와 같은 PG 버전 / 기능 / extension 태그 / pgmon·pgtune 버전으로 받기"
+            echo "환경변수 (개발용)"
+            echo "  PGMON_SRC=/경로   pgmon 릴리스를 받지 않고 로컬 폴더 사용"
+            echo "  PGTUNE_SRC=/경로  pgtune 릴리스를 받지 않고 로컬 폴더 사용"
             exit 0 ;;
         *) echo "알 수 없는 옵션: $1  (도움말: -h)"; exit 1 ;;
     esac
@@ -127,6 +130,10 @@ if [[ -n "${LOCK_FILE}" ]]; then
     done < "${LOCK_FILE}"
     [[ -n "${LOCK[PG_VERSION]:-}" ]] || error "lock 파일에 PG_VERSION 이 없습니다: ${LOCK_FILE}"
 fi
+
+# 외부 모듈(pgmon / pgtune) 받기 — 버전과 sha256 은 modules.lock 에 고정
+# shellcheck source=modules.sh
+source "${SCRIPT_DIR}/modules.sh"
 
 # ── 무결성 검증 ──────────────────────────────────────────────
 #   PostgreSQL 소스 / etcd : 배포처가 공개한 sha256 과 대조 (불일치면 중단)
@@ -305,21 +312,16 @@ read -rp "  설치 모드를 선택하세요 [single/ha] (기본: single): " INS
 INSTALL_MODE="${INSTALL_MODE:-single}"
 [[ "${INSTALL_MODE}" =~ ^(single|ha)$ ]] || error "single 또는 ha 를 입력하세요."
 
-# ── pg_mon 포함 여부 ──────────────────────────────────────────
-if [[ -d "${MODULE_MON}" ]] && [[ -f "${MODULE_MON}/pgmon.sh" ]]; then
-    echo ""
-    read -rp "  pgmon 모니터링 툴도 함께 패키징 하시겠습니까? [Y/n]: " DOWNLOAD_MON
-    DOWNLOAD_MON="${DOWNLOAD_MON:-y}"
-else
-    warn "pg_mon/ 모듈이 없습니다. 모니터링 패키징을 건너뜁니다."
-    DOWNLOAD_MON="n"
-fi
+# ── pgmon 포함 여부 ───────────────────────────────────────────
+echo ""
+read -rp "  pgmon 모니터링 툴도 함께 패키징 하시겠습니까? [Y/n]: " DOWNLOAD_MON
+DOWNLOAD_MON="${DOWNLOAD_MON:-y}"
 
-# ── pg_tune (규칙 기반 쿼리 튜닝, 레포 내장) ───────────────
-#   항상 패키징 (python3 표준 라이브러리 + psql 만 사용, 추가 설치 없음)
-PG_TUNE_SRC="${SCRIPT_DIR}/pg_tune"
-DOWNLOAD_TUNE="n"
-[[ -f "${PG_TUNE_SRC}/pgtune.py" ]] && DOWNLOAD_TUNE="y"
+# ── 외부 모듈 준비 (실패하면 여기서 중단 — 뒤의 긴 다운로드 전에 확인) ──
+#   pgtune 은 항상 패키징 (python3 표준 라이브러리 + psql 만 사용, 추가 설치 없음)
+echo ""
+if [[ "${DOWNLOAD_MON,,}" =~ ^(y|yes)$ ]]; then fn_module_prepare pgmon pgmon.sh; fi
+fn_module_prepare pgtune pgtune.py
 
 echo ""
 echo -e "${BOLD}╔══════════════════════════════════════════════╗${NC}"
@@ -328,13 +330,11 @@ echo -e "${BOLD}╠════════════════════�
 echo -e "${BOLD}║${NC}  PG 버전    : ${PG_VERSION}"
 echo -e "${BOLD}║${NC}  설치 모드  : ${INSTALL_MODE}"
 if [[ "${DOWNLOAD_MON,,}" =~ ^(y|yes)$ ]]; then
-echo -e "${BOLD}║${NC}  pgmon      : Y  (scripts 포함)"
+echo -e "${BOLD}║${NC}  pgmon      : Y  (${MODULE_VER[pgmon]})"
 else
 echo -e "${BOLD}║${NC}  pgmon      : N"
 fi
-if [[ "${DOWNLOAD_TUNE,,}" =~ ^(y|yes)$ ]]; then
-echo -e "${BOLD}║${NC}  pg_tune    : Y  (규칙 기반 튜닝, hypopg + pg_hint_plan 검증)"
-fi
+echo -e "${BOLD}║${NC}  pgtune     : Y  (${MODULE_VER[pgtune]}, 규칙 기반 튜닝)"
 echo -e "${BOLD}║${NC}  pgBackRest : Y  (설치 시 백업 방식 선택지 — 소스 + 빌드 rpm)"
 echo -e "${BOLD}║${NC}  시험 빌드  : $([[ ${VERIFY} == true ]] && echo 'Y (--verify)' || echo 'N')"
 [[ -n "${LOCK_FILE}" ]] && echo -e "${BOLD}║${NC}  lock       : ${LOCK_FILE}"
@@ -439,11 +439,11 @@ for pkg in "${FEATURE_RPMS[@]}"; do _RPM_MAP["$pkg"]=1; done
 info "pg_installer 요구 패키지 (PG${PG_MAJOR}): $(fn_manifest_rpms "${MODULE_INSTALLER}/manifest.json" "${PG_MAJOR}" | tr '\n' ' ')"
 [[ ${#FEATURE_RPMS[@]} -gt 0 ]] && info "기능별 패키지: ${FEATURE_RPMS[*]}"
 
-if [[ "${DOWNLOAD_MON,,}" =~ ^(y|yes)$ ]] && [[ -f "${MODULE_MON}/manifest.json" ]]; then
+if [[ "${DOWNLOAD_MON,,}" =~ ^(y|yes)$ ]] && [[ -f "${MODULE_DIR[pgmon]}/manifest.json" ]]; then
     while IFS= read -r pkg; do
         [[ -n "$pkg" ]] && _RPM_MAP["$pkg"]=1
-    done < <(fn_manifest_rpms "${MODULE_MON}/manifest.json")
-    info "pg_mon 요구 패키지: $(fn_manifest_rpms "${MODULE_MON}/manifest.json" | tr '\n' ' ')"
+    done < <(fn_manifest_rpms "${MODULE_DIR[pgmon]}/manifest.json")
+    info "pgmon 요구 패키지: $(fn_manifest_rpms "${MODULE_DIR[pgmon]}/manifest.json" | tr '\n' ' ')"
 fi
 
 PKG_LIST=()
@@ -1006,9 +1006,9 @@ if [[ "${INSTALL_MODE}" == "ha" ]]; then
 fi
 
 # ============================================================
-#  6. pg_mon 모듈 복사
+#  6. pgmon 모듈 복사
 # ============================================================
-step "6. pg_mon 패키징"
+step "6. pgmon 패키징"
 div
 
 case "${DOWNLOAD_MON,,}" in
@@ -1016,12 +1016,8 @@ case "${DOWNLOAD_MON,,}" in
         MON_DIR="${WORK_DIR}/monitoring"
         MON_PGMON_DIR="${MON_DIR}/pgmon"
 
-        mkdir -p "${MON_PGMON_DIR}"
-        info "pg_mon/ 복사 중 → ${MON_PGMON_DIR}/"
-        cp -r "${MODULE_MON}/." "${MON_PGMON_DIR}/"
-        # 개발 환경의 실행 산출물(접속 비번이 든 pgmon.conf, 로그, pid 등)은 패키지에서 제외
-        find "${MON_PGMON_DIR}/conf" -mindepth 1 ! -name '*.sample' -exec rm -rf {} + 2>/dev/null || true
-        rm -f "${MON_PGMON_DIR}/manifest.json"
+        info "pgmon ${MODULE_VER[pgmon]} 복사 중 → ${MON_PGMON_DIR}/"
+        fn_module_install pgmon "${MON_PGMON_DIR}"
 
         chmod +x "${MON_PGMON_DIR}/pgmon.sh"             2>/dev/null || true
         chmod +x "${MON_PGMON_DIR}/collector/collect.sh"  2>/dev/null || true
@@ -1050,10 +1046,10 @@ case "${DOWNLOAD_MON,,}" in
 
 ================================================================
 MONEOF
-        info "pg_mon 패키징 완료 → ${MON_PGMON_DIR}/"
+        info "pgmon 패키징 완료 → ${MON_PGMON_DIR}/"
         ;;
     n|no)
-        info "pg_mon 패키징을 건너뜁니다."
+        info "pgmon 패키징을 건너뜁니다."
         ;;
 esac
 
@@ -1080,17 +1076,13 @@ if [[ -f "${MODULE_INSTALLER}/install.conf.sample" ]]; then
 fi
 
 # ============================================================
-#  8. pg_tune 복사
+#  8. pgtune 복사 (번들 안 경로는 pgmon 이 찾는 tools/pg_tune 그대로)
 # ============================================================
-if [[ "${DOWNLOAD_TUNE,,}" =~ ^(y|yes)$ ]]; then
-    step "8. pg_tune 패키징"
-    div
-    TUNE_DEST="${WORK_DIR}/tools/pg_tune"
-    rm -rf "${TUNE_DEST}"; mkdir -p "${TUNE_DEST}"
-    ( cd "${PG_TUNE_SRC}" && tar --exclude=__pycache__ --exclude=pgtune_log -cf - . ) | tar -xf - -C "${TUNE_DEST}"
-    info "pg_tune 복사 완료 → ${TUNE_DEST}/"
-    info "  pgmon Statement 화면 [t] 튜닝에서 자동으로 찾아 사용합니다."
-fi
+step "8. pgtune 패키징"
+div
+fn_module_install pgtune "${WORK_DIR}/tools/pg_tune"
+info "pgtune ${MODULE_VER[pgtune]} 복사 완료 → ${WORK_DIR}/tools/pg_tune/"
+info "  pgmon Statement 화면 [t] 튜닝에서 자동으로 찾아 사용합니다."
 
 # ── PKG 의 rpm 이 받은 그대로 남아 있는지 확인 (사라진 채로 폐쇄망에 반입되는 것 방지) ──
 _pkg_now=$(find "${WORK_DIR}/PKG" -name '*.rpm' 2>/dev/null | wc -l)
@@ -1113,6 +1105,7 @@ LOCK_OUT="${WORK_DIR}/BUILD_LOCK.txt"
     done
     [[ -n "${PGBR_REF}" ]] && echo "PGBACKREST=${PGBR_REF}"
     [[ -n "${PGB_REF}" ]] && echo "PGBOUNCER=${PGB_REF}"
+    fn_module_lock_lines
     echo "# ── sha256 (--lock 재다운로드 시 같은지 대조: 태그 이동 / 변조 감지) ──"
     for _f in "${EXT_SRC_DIR}"/*.tar.gz; do
         [[ -f "${_f}" ]] || continue
