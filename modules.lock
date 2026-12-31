@@ -3,6 +3,6 @@
 #   받는 곳: https://github.com/naturalTuna/<이름>/releases/download/v<버전>/<이름>-<버전>.tar.gz
 #   버전 올리기: update-modules 워크플로가 새 릴리스를 찾아 PR 을 만듦. 직접 하려면 bash scripts/update_modules_lock.sh
 #   여기 없는 모듈(릴리스 전)은 pg_download.sh 가 묻지 않음. 릴리스가 나오면 위 워크플로가 줄을 추가
-pgmon=1.1.0 sha256=40083b02753825422d71358662416d9ed99089357734fae796150bbdf4d28e09
-pgtune=0.3.0 sha256=7e25245244219eada36e1b9cb2127539e636357facc8c25e8a5c38b3cd11878d
+pgmon=1.2.0 sha256=1dd3caad329902fab99aa12632638d6831bb8726f5c1a33770f9d8c0d4cb6369
+pgtune=0.3.1 sha256=0a725ba5a55390af653e36ea49e0e13357b88a2f7106476ce5700912ae6a3f2e
 pgmig=1.1.0 sha256=409fc6bfe57f3dbbd85d8358b813552cd2b0f3be9e9dc976ae3a709abcf3ac57
