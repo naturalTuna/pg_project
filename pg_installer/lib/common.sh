@@ -172,7 +172,7 @@ log_connections   = on
 log_disconnections= on
 log_lock_waits    = on
 
-# ── 쿼리 통계 (pgmon Statement / pg_tune) ─────────────────
+# ── 쿼리 통계 (pgmon Statement / pgtune) ──────────────────
 shared_preload_libraries   = 'pg_stat_statements'
 pg_stat_statements.max     = 10000
 pg_stat_statements.track   = top
