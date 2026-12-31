@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 naturalTuna — https://github.com/naturalTuna/pg_project
 # =============================================================
-# 외부 모듈(pgmon / pgtune) 받기 / 검증 / 오버라이드 테스트 (modules.sh)
+# 외부 모듈(pgmon / pgtune / pgmig) 받기 / 검증 / 지원 PG 범위 / modules.lock 갱신 테스트
 #   사용: bash pg_installer/tests/test_modules.sh            네트워크 불필요 (가짜 릴리스)
 #         bash pg_installer/tests/test_modules.sh --online   modules.lock 의 실제 릴리스도 받아서 확인
 # =============================================================
@@ -73,10 +73,59 @@ run "LOCK_FILE=x; LOCK[PGMON]=9.9.9; LOCK[SHA256_PGMON]=$S1; fn_module_prepare p
 expect_stop "local 로 만든 BUILD_LOCK 은 소스 지정 없이는 중단" "로컬 소스로 만든" 'LOCK[PGMON]=local; fn_module_prepare pgmon pgmon.sh'
 good; run 'LOCK_FILE=x; fn_module_prepare pgmon pgmon.sh' && grep -q "WARN.*예전 BUILD_LOCK" "$W/out" && ok "예전 BUILD_LOCK 은 안내 후 modules.lock 사용" || bad "예전 BUILD_LOCK"
 
+echo "== 5. 지원 PG 범위 / 의존성 (manifest.json) =="
+M="$W/m"; mkdir -p "$M/pgmon" "$M/pgtune"
+echo '{"requires":{"pg":{"min":15,"max":19},"rpm":[],"extensions":["hypopg","pg_hint_plan"]}}' > "$M/pgmon/manifest.json"
+st() { run "fn_manifest_pg_status '$M/pgmon/manifest.json' $1" && cat "$W/out"; }
+[[ "$(st 15) $(st 19)" == "ok|15|19 ok|15|19" ]] && ok "범위 안 (양 끝 포함)" || bad "범위 안"
+[[ "$(st 14) $(st 20)" == "no|15|19 no|15|19" ]] && ok "범위 밖 (너무 낮음 / 너무 높음)" || bad "범위 밖"
+SETUP="MODULE_DIR[pgmon]='$M/pgmon'; MODULE_VER[pgmon]=1.0.0; MODULE_SHA[pgmon]=x; MODULE_DIR[pgtune]='$M/pgtune'; MODULE_VER[pgtune]=1.0.0;"
+run "$SETUP fn_module_check_pg pgmon 14 || echo SKIPPED; fn_module_lock_lines" && grep -q SKIPPED "$W/out" && grep -q "14 미지원 (지원 15~19)" "$W/out" && ! grep -q '^PGMON=' "$W/out" \
+    && ok "미지원이면 알리고 번들 / BUILD_LOCK 에서 제외" || { bad "미지원 제외"; cat "$W/out"; }
+run "$SETUP fn_module_check_pg pgtune 14; fn_module_lock_lines" && grep -q "기록되지 않은 버전" "$W/out" && grep -q '^PGTUNE=' "$W/out" \
+    && ok "manifest 없는 예전 버전은 안내 후 포함" || { bad "manifest 없음"; cat "$W/out"; }
+run "fn_manifest_exts '$M/pgmon/manifest.json'" && [[ "$(tr '\n' ' ' < "$W/out")" == "hypopg pg_hint_plan " ]] && ok "필요한 extension 읽기" || bad "extension"
+good; run 'fn_module_available pgmig && echo YES || echo NO' && grep -qx NO "$W/out" && ok "modules.lock 에 없는 모듈은 묻지 않음" || bad "available"
+
+echo "== 6. pgmig =="
+P="$W/pgmig"; mkdir -p "$P"/{conf,fdw,sql,test,bench}; touch "$P"/{pgmig.sh,README.txt,manifest.json} "$P"/conf/{pgmig.conf.example,pgmig.conf} "$P/sql/core.sql" "$P/test/t.sh" "$P/bench/b.txt"
+printf 'echo "ARGS $*"; [ "$FAKE_AGREE" = y ] || exit 1; mkdir -p "$4"; touch "$4/build.sh"\n' > "$P/fdw/download.sh"
+run 'export PGMIG_SRC="$W/pgmig"; fn_module_prepare pgmig pgmig.sh; fn_module_install pgmig "$W/pb"' \
+    && [[ "$(cd "$W/pb" && find . -type f | sort | tr '\n' ' ')" == "./README.txt ./conf/pgmig.conf.example ./fdw/download.sh ./pgmig.sh ./sql/core.sql " ]] \
+    && ok "설정 예시만 넣고 접속 정보(pgmig.conf) / 테스트는 제외" || { bad "pgmig 번들"; cat "$W/out"; }
+run 'export FAKE_AGREE=y; MODULE_DIR[pgmig]="$W/pgmig"; fn_pgmig_fdw_download 19; test -f "$MODULES_TMP/pgmig_fdw/build.sh"' && grep -q -- '--client 19' "$W/out" && ! grep -q accept "$W/out" \
+    && ok "Oracle 파일 받기 (라이선스 동의를 대신 넘기지 않음)" || { bad "fdw 받기"; cat "$W/out"; }
+expect_stop "Oracle 라이선스에 동의하지 않으면 중단" "동의하지 않았거나" 'MODULE_DIR[pgmig]="$W/pgmig"; fn_pgmig_fdw_download 23'
+
+echo "== 7. modules.lock 자동 갱신 (scripts/update_modules_lock.sh) =="
+R="$W/rel"; mkdir -p "$R"
+cat > "$W/fetch.sh" <<'S'
+#!/bin/bash
+case "$1" in */releases/latest) n=${1%/releases/latest}; cp "$R/${n##*/}.json" "$2" ;; *) cp "$R/${1##*/}" "$2" ;; esac 2>/dev/null
+S
+chmod +x "$W/fetch.sh"
+rel() {   # $1=이름 $2=버전 [$3=noasset]
+    local f="$1-$2.tar.gz"; echo "$1 $2" > "$R/$f"; ( cd "$R" && sha256sum "$f" > "$f.sha256" )
+    if [[ "${3:-}" == noasset ]]; then echo "{\"tag_name\":\"v$2\",\"assets\":[]}"
+    else echo "{\"tag_name\":\"v$2\",\"assets\":[{\"name\":\"$f\"},{\"name\":\"$f.sha256\"}]}"; fi > "$R/$1.json"
+}
+sha() { cut -d' ' -f1 "$R/$1.sha256"; }
+upd() { R="$R" FETCH_CMD="$W/fetch.sh" MODULES_LOCK_PATH="$W/u.lock" bash "$ROOT/scripts/update_modules_lock.sh" > "$W/u.out" 2> "$W/u.err"; }
+rel pgmon 1.2.0; rel pgtune 0.3.0; rel pgmig 1.0.0 noasset
+printf '# 주석\npgmon=1.1.0 sha256=%s\npgtune=0.3.0 sha256=%s\n' "$ZERO" "$(sha pgtune-0.3.0.tar.gz)" > "$W/u.lock"
+upd && [[ "$(cat "$W/u.out")" == "pgmon 1.1.0 → 1.2.0" ]] && grep -qx "pgmon=1.2.0 sha256=$(sha pgmon-1.2.0.tar.gz)" "$W/u.lock" && grep -qx '# 주석' "$W/u.lock" \
+    && ok "새 버전만 바꾸고 나머지 줄은 그대로" || { bad "갱신"; cat "$W/u.out" "$W/u.err"; }
+grep -q '^pgmig=' "$W/u.lock" && bad "파일 없는 릴리스를 추가함" || ok "tarball 이 없는 릴리스는 건너뜀"
+rel pgmig 1.1.0; upd && grep -qx "pgmig=1.1.0 sha256=$(sha pgmig-1.1.0.tar.gz)" "$W/u.lock" && ok "없던 도구는 첫 릴리스 때 추가" || bad "추가"
+cp "$W/u.lock" "$W/u.bak"; upd && [[ ! -s "$W/u.out" ]] && cmp -s "$W/u.lock" "$W/u.bak" && ok "바뀐 게 없으면 아무것도 안 함" || bad "변경 없음"
+rel pgmon 1.1.9; upd && cmp -s "$W/u.lock" "$W/u.bak" && ok "낮은 버전으로는 안 바꿈" || bad "다운그레이드"
+rel pgmon 1.2.0; echo x >> "$R/pgmon-1.2.0.tar.gz"; upd && bad "sha256 불일치를 통과시킴" || { grep -q "이 다름" "$W/u.err" && ok "tarball 과 .sha256 이 다르면 중단" || bad "불일치 문구"; }
+( cd "$R" && sha256sum pgmon-1.2.0.tar.gz > pgmon-1.2.0.tar.gz.sha256 ); upd && bad "바뀐 릴리스를 통과시킴" || { grep -q "파일이 바뀜" "$W/u.err" && cmp -s "$W/u.lock" "$W/u.bak" && ok "같은 버전의 파일이 바뀌면 중단" || bad "교체 감지"; }
+
 if [[ "${1:-}" == --online ]]; then
-    echo "== 5. 실제 릴리스 =="
+    echo "== 8. 실제 릴리스 =="
     cp "$ROOT/modules.lock" "$W/repo/modules.lock"; export REAL=1
-    run 'fn_module_prepare pgmon pgmon.sh; fn_module_prepare pgtune pgtune.py' && ok "modules.lock 의 릴리스 받기 + sha256" || bad "실제 릴리스"
+    run 'fn_module_prepare pgmon pgmon.sh; fn_module_prepare pgtune pgtune.py; if fn_module_available pgmig; then fn_module_prepare pgmig pgmig.sh; fi' && ok "modules.lock 의 릴리스 받기 + sha256" || bad "실제 릴리스"
     grep -E '확인|ERROR' "$W/out"
 fi
 echo; echo "결과: PASS $pass / FAIL $fail"; [[ $fail -eq 0 ]]

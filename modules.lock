@@ -1,6 +1,7 @@
 # pg_download.sh 가 번들에 넣는 외부 모듈의 버전과 sha256 (고정)
 #   형식: 이름=버전 sha256=<릴리스 tarball 의 sha256>
 #   받는 곳: https://github.com/naturalTuna/<이름>/releases/download/v<버전>/<이름>-<버전>.tar.gz
-#   버전 올리기: 릴리스의 .sha256 파일 값으로 두 값을 같이 바꾸고 PR (설치가이드 4장)
+#   버전 올리기: update-modules 워크플로가 새 릴리스를 찾아 PR 을 만듦. 직접 하려면 bash scripts/update_modules_lock.sh
+#   여기 없는 모듈(릴리스 전)은 pg_download.sh 가 묻지 않음. 릴리스가 나오면 위 워크플로가 줄을 추가
 pgmon=1.1.0 sha256=40083b02753825422d71358662416d9ed99089357734fae796150bbdf4d28e09
 pgtune=0.3.0 sha256=7e25245244219eada36e1b9cb2127539e636357facc8c25e8a5c38b3cd11878d
