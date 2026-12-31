@@ -191,7 +191,7 @@ PGMON_SRC=~/work/pgmon PGTUNE_SRC=~/work/pgtune bash pg_download.sh
 ```
 
 - **지원 PG 범위 / 의존성**: 각 도구의 `manifest.json` (`requires.pg` · `rpm` · `extensions`) 을 읽습니다. 고른 PG 버전에 맞는 rpm / extension 을 같이 받고, 지원하지 않는 도구는 긴 다운로드 전에 알린 뒤 번들에서 뺍니다.
-- **자동 갱신**: `update-modules` 워크플로가 매일 새 릴리스를 확인해 `modules.lock` 을 바꾸는 PR 을 만듭니다 (머지는 직접). 처음 한 번 Settings → Actions → General → *Allow GitHub Actions to create and approve pull requests* 를 켜야 합니다.
+- **자동 갱신**: `update-modules` 워크플로가 매달 1일 / 15일에 새 릴리스를 확인해 `modules.lock` 을 바꾸는 PR 을 만듭니다 (머지는 직접). 처음 한 번 Settings → Actions → General → *Allow GitHub Actions to create and approve pull requests* 를 켜야 합니다.
 - **pgmig**: 기본값은 "안 받음". `modules.lock` 에 있을 때만 묻습니다. oracle_fdw + Oracle Instant Client 는 따로 묻고, Oracle 라이선스 동의는 `pgmig/fdw/download.sh` 가 직접 확인합니다. 결과는 `tools/pgmig/`, `tools/pgmig_fdw/`.
 
 ---

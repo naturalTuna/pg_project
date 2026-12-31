@@ -4,7 +4,7 @@
 # =============================================================
 # modules.lock 을 각 도구의 최신 GitHub 릴리스로 갱신  [naturalTuna]
 #   사용: bash scripts/update_modules_lock.sh        바뀐 내용을 출력하고 modules.lock 을 고침 (커밋은 안 함)
-#   .github/workflows/update-modules.yml 이 매일 실행해서 바뀐 게 있으면 PR 을 만든다.
+#   .github/workflows/update-modules.yml 이 매달 두 번 실행해서 바뀐 게 있으면 PR 을 만든다.
 #
 #   - 정식 릴리스(vX.Y.Z)만. 지금보다 낮은 버전으로는 바꾸지 않음
 #   - tarball 을 직접 받아 계산한 sha256 이 릴리스의 .sha256 파일과 같아야 기록
