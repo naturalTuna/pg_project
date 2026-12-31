@@ -131,6 +131,10 @@ if [[ -n "${LOCK_FILE}" ]]; then
     [[ -n "${LOCK[PG_VERSION]:-}" ]] || error "lock 파일에 PG_VERSION 이 없습니다: ${LOCK_FILE}"
 fi
 
+# 외부 모듈(pgmon / pgtune) 받기 — 버전과 sha256 은 modules.lock 에 고정
+# shellcheck source=modules.sh
+source "${SCRIPT_DIR}/modules.sh"
+
 # ── 무결성 검증 ──────────────────────────────────────────────
 #   PostgreSQL 소스 / etcd : 배포처가 공개한 sha256 과 대조 (불일치면 중단)
 #   GitHub 태그 tarball(extension / pgBackRest) : 공식 체크섬이 없으므로 BUILD_LOCK.txt 에
@@ -141,11 +145,6 @@ fn_fetch_text() {   # URL 내용을 stdout 으로
     if command -v curl &>/dev/null; then curl -fsSL --max-time 30 "$1"; else wget -qO- --timeout=30 "$1"; fi
 }
 fn_sha256() { sha256sum "$1" | awk '{print $1}'; }
-
-# 외부 모듈(pgmon / pgtune) 받기 — 버전과 sha256 은 modules.lock 에 고정
-# shellcheck source=modules.sh
-source "${SCRIPT_DIR}/modules.sh"
-
 fn_verify_upstream_sha256() {   # $1=파일 $2=기대 해시(비면 실패) $3=설명
     local _got _exp="$2"
     if [[ -z "${_exp}" ]]; then
