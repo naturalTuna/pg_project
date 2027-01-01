@@ -228,8 +228,6 @@ PGMON_SRC=~/work/pgmon PGTUNE_SRC=~/work/pgtune bash pg_download.sh
   **2026-11 이전 설치본**은 비밀번호 = role 이름일 수 있음 → 확인 / 변경 ([pgmon 가이드 9장 ②](https://github.com/naturalTuna/pgmon/blob/main/docs/pgmon_가이드.txt))
 - 설치 계정 `sudo NOPASSWD: ALL` → 운영 중에는 축소 ([운영가이드 2-1](docs/운영가이드.txt))
 - 방화벽: 8008 은 노드 / etcd 서버만, 2379·2380 은 etcd 노드끼리만 (etcd 자체 인증 / TLS 는 아직 미적용)
-- **예전 버전으로 설치한 노드**: `bash pg_installer/tools/hba_trust_to_scram.sh` (점검만) → 조치 후 `--apply`
-  ([운영가이드 2-2](docs/운영가이드.txt))
 
 ## 테스트
 
@@ -237,7 +235,6 @@ PGMON_SRC=~/work/pgmon PGTUNE_SRC=~/work/pgtune bash pg_download.sh
 # 실제 PG18 바이너리로 (root 가 아닌 계정)
 PG_BIN=/usr/lib/postgresql/18/bin bash pg_installer/tests/test_single_auth.sh     # single 설치 인증 흐름
 PG_BIN=... ETCD_BIN=/path/etcd bash pg_installer/tests/test_ha_patroni.sh          # etcd + Patroni 2노드 (생성된 patroni.yml 그대로)
-PG_BIN=... bash pg_installer/tests/test_hba_migrate.sh                             # 예전 설치본 trust → scram 전환
 bash pg_installer/tests/test_checksums.sh                                          # 무결성 검증 (네트워크 불필요)
 bash pg_installer/tests/test_modules.sh                                            # 도구 받기 · 검증 · 지원 PG 범위 · 자동 갱신 (--online: 실제 릴리스까지)
 PG_BIN=... PGB_TARBALL=/path/pgbouncer-x.y.z.tar.gz bash pg_installer/tests/test_pgbouncer.sh  # pgbouncer 빌드 → 기본 비활성 → enable → scram 접속 → disable

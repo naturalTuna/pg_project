@@ -114,9 +114,6 @@ jobs:
       - name: HA — etcd + Patroni 2노드 (test_ha_patroni)
         if: ${{ !cancelled() }}
         run: bash /opt/ci/run.sh pg_installer/tests/test_ha_patroni.sh
-      - name: 예전 설치본 trust → scram 전환 (test_hba_migrate)
-        if: ${{ !cancelled() }}
-        run: bash /opt/ci/run.sh pg_installer/tests/test_hba_migrate.sh
       - name: pgbouncer 빌드 / 접속 (test_pgbouncer)
         if: ${{ !cancelled() }}
         run: bash /opt/ci/run.sh pg_installer/tests/test_pgbouncer.sh

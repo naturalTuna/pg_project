@@ -121,6 +121,5 @@ ul { margin: 4px 0 8px 18px; padding: 0; }
 <li>비밀번호를 자동 생성했으면 <code>~/.pgpass</code> 의 값을 따로 보관</li>
 <li>방화벽: 8008 은 노드 / etcd 서버만, 2379·2380 은 etcd 노드끼리만 (etcd 인증 / TLS 는 미적용)</li>
 <li>설치 계정 sudo NOPASSWD: ALL → 운영 시 systemctl patroni, ip, arping 정도로 축소 가능 (운영가이드 2-1)</li>
-<li><b>예전 버전으로 설치한 노드</b>: pg_hba 에 trust, superuser 비밀번호 <code>postgres</code> 가 남아 있을 수 있음 → 레포의 <code>pg_installer/tools/hba_trust_to_scram.sh</code> 로 점검 (운영가이드 2-2)</li>
 <li><b>2026-11 이전 pgmon 저장소</b>: role 비밀번호가 role 이름과 같을 수 있음 → pgmon 가이드 9장 ②</li>
 </ul></body></html>
