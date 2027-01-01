@@ -5,4 +5,4 @@
 #   여기 없는 모듈(릴리스 전)은 pg_download.sh 가 묻지 않음. 릴리스가 나오면 위 워크플로가 줄을 추가
 pgmon=1.2.0 sha256=1dd3caad329902fab99aa12632638d6831bb8726f5c1a33770f9d8c0d4cb6369
 pgtune=0.3.1 sha256=0a725ba5a55390af653e36ea49e0e13357b88a2f7106476ce5700912ae6a3f2e
-pgmig=1.1.0 sha256=409fc6bfe57f3dbbd85d8358b813552cd2b0f3be9e9dc976ae3a709abcf3ac57
+pgmig=1.1.1 sha256=d4a75272d2f8759db8533f6fa60d0eeb0c8936e648579c2a64604f6163c945a3
