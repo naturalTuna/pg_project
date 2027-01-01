@@ -157,7 +157,7 @@ BKUP_SCRIPT="${SCRIPT_DIR}/pg_basebackup.sh"
 
 # 기존 설정 감지
 _cur_engine=""  ; _cur_back=""    ; _cur_port=""
-_cur_user=""    ; _cur_keep=""    ; _cur_log=""   ; _cur_host=""
+_cur_user=""    ; _cur_keep=""    ; _cur_log=""
 if [[ -f "${BKUP_SCRIPT}" ]]; then
     _cur_engine=$(grep  "^ENGINE_PATH=" "${BKUP_SCRIPT}" | cut -d'"' -f2)
     _cur_back=$(grep    "^BACK_PATH="   "${BKUP_SCRIPT}" | cut -d'"' -f2)
@@ -165,7 +165,6 @@ if [[ -f "${BKUP_SCRIPT}" ]]; then
     _cur_user=$(grep    "^REPL_USER="   "${BKUP_SCRIPT}" | cut -d'"' -f2)
     _cur_keep=$(grep    "^BACKUP_KEEP=" "${BKUP_SCRIPT}" | cut -d'"' -f2)
     _cur_log=$(grep     "^LOG_PATH="    "${BKUP_SCRIPT}" | cut -d'"' -f2)
-    _cur_host=$(grep    "^PG_HOST="     "${BKUP_SCRIPT}" | cut -d'"' -f2)
 fi
 
 echo ""
