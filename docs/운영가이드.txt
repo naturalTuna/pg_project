@@ -4,9 +4,11 @@
   대상      : naturalTuna/pg_project 로 설치한 PostgreSQL (single / HA)
   작성일    : 2026-11-09  (11-5 대량 이관 추가: 2026-11-24)
               (VIP 중복 감지 / 재부팅 알림 / ttl / T7 / systemd timer / pgbouncer 추가: 2026-12-18)
+              (pgtune 명령 정리: 2027-01-02)
   같이 보기 : 아키텍처_가이드.pdf (그림으로 보는 구성 / 장애 동작)
               설치가이드.txt (설치, 테스트, 재설치)
               pgmon 가이드     (모니터링 상세)  https://github.com/naturalTuna/pgmon 의 docs/
+              ai-guide.md      (생성형 AI 에 첨부하는 안내서)
 
   경로는 기본값 기준.  다르면 바꿔서 읽을 것
     엔진 /postgres/app    데이터 /pgdata/data    로그 /pgdata/log
@@ -552,6 +554,16 @@
     python3 $T hint        --dsn "$DSN" --sql "..." --hint "HashJoin(o c)"
     python3 $T stats       --dsn "$DSN" --sql "..."
     python3 $T index-check --dsn "$DSN" --min-scans 50
+
+  더 높은 버전에서 쓸 수 있는 것  (지금 버전: python3 $T --help 또는 BUILD_LOCK.txt)
+    0.5.0 부터      workload               pg_stat_statements 상위 쿼리 일괄 진단 -> 인덱스 추천
+    그 다음 릴리스  snapshot / compare     메이저 업그레이드 전후 계획 비교
+                    health                 VACUUM / 외래키 / 시퀀스 / 설정 / 복제 슬롯 점검
+                    effect                 추천 적용 전후의 실제 시간
+                    script / rewrite / plan-log / capture / trend / report
+                    --node                 HA 전체 노드 기준으로 안 쓰는 인덱스 판단
+    자세히: https://github.com/naturalTuna/pgtune 의 docs/guide.md
+    EL8 은 기본 python3(3.6) 로 실행되지 않음 -> 설치가이드 11장
 
   tune 순서
     진단(규칙 15종) -> 테이블 통계 -> 인덱스 후보(hypopg) ->

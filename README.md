@@ -11,7 +11,18 @@
 | 설치 모드 | `single` (1대) / `ha` (etcd 서버 + Primary + Standby, Patroni) |
 | 백업 | `basebackup` (pg_basebackup + 아카이브) / `pgbackrest` (HA 는 etcd 서버가 저장소) |
 | 운영 도구 | [**pgmon**](https://github.com/naturalTuna/pgmon) (터미널 모니터링 + 알림) · [**pgtune**](https://github.com/naturalTuna/pgtune) (규칙 기반 쿼리 튜너) · [**pgmig**](https://github.com/naturalTuna/pgmig) (Oracle → PG 이관, 선택) — 별도 레포, 릴리스를 받아 번들에 포함 |
-| 문서 | [`docs/`](docs) — 아키텍처(그림) · 설치 · 운영 가이드 (txt + pdf) · [pgmon 가이드](https://github.com/naturalTuna/pgmon/blob/main/docs/pgmon_가이드.txt) |
+| 문서 | 아래 [문서](#문서) |
+
+## 문서
+
+| 문서 | 내용 |
+|---|---|
+| [설치가이드](docs/설치가이드.txt) ([PDF](docs/설치가이드.pdf)) | 사전 준비, 다운로드, 반입, single / HA 설치, 무인 설치, 확인, 테스트, 문제 해결, 삭제 |
+| [운영가이드](docs/운영가이드.txt) ([PDF](docs/운영가이드.pdf)) | 일상 점검, Patroni, VIP, 백업 / 복구, 장애 대응, 정기 작업 |
+| [아키텍처 가이드](docs/아키텍처_가이드.pdf) ([HTML](docs/아키텍처_가이드.html)) | 그림으로 보는 구성, failover, 장애 유형별 동작 |
+| [docs/comparison.md](docs/comparison.md) | Pigsty, Autobase, 직접 구성과 비교 |
+| [docs/ai-guide.md](docs/ai-guide.md) | **생성형 AI 에 첨부하는 안내서**. 이 파일을 주고 설치와 운영을 물어보세요 |
+| 도구별 | [pgmon](https://github.com/naturalTuna/pgmon) · [pgtune](https://github.com/naturalTuna/pgtune) · [pgmig](https://github.com/naturalTuna/pgmig) 의 README 와 `docs/` |
 
 ---
 
@@ -122,7 +133,8 @@ pgmon `3) Statement` 에서 `t` → 번호를 고르면 pgtune 이 바로 튜닝
 | 테스트 | `ha_test.sh` T0~T7 자동 + 리포트, `pgmon_check.sh` C1~C7 | 설치가이드 10 |
 | 삭제 | `uninstall.sh` — 기본 `--dry-run`, `--execute` / `--purge-data` / `--purge-backup`(이름 확인). single 은 그 서버, HA 는 etcd 서버에서 전체 (Replica 먼저 정지, 정지 확인 후 삭제) | 설치가이드 12 |
 | pgmon | psql + bash TUI. 대시보드 · 세션 · Statement · Vacuum · Object · Alert · Report · 복제. collector 상주(root 불필요), 알림 log/command/webhook | [pgmon 가이드](https://github.com/naturalTuna/pgmon/blob/main/docs/pgmon_가이드.txt) |
-| pgtune | EXPLAIN 규칙 15종 → hypopg 인덱스 검증 → pg_hint_plan 대안 실험 → work_mem/jit 실험 → 추천. python3 표준 라이브러리 + psql | [pgtune README](https://github.com/naturalTuna/pgtune#readme) |
+| pgtune | 규칙으로 쿼리 진단 → hypopg / pg_hint_plan 으로 검증 → 추천. Python 3.7+ 표준 라이브러리 + psql (**EL8 은 기본 python3 가 3.6 이라 python39 등을 따로 설치**). 쓸 수 있는 명령은 `modules.lock` 의 버전에 따라 다름 | [pgtune](https://github.com/naturalTuna/pgtune#readme) |
+| pgmig (선택) | Oracle → PostgreSQL 이관. 값까지 비교하고 틀린 부분만 다시 옮김. oracle_fdw 필요 | [pgmig](https://github.com/naturalTuna/pgmig#readme) |
 
 ### 백업 방식 비교
 
@@ -157,6 +169,8 @@ pg_project/
     ├── 아키텍처_가이드.pdf    그림으로 보는 구성 (+ .html)
     ├── 설치가이드.txt / .pdf  사전 준비 · 다운로드 · 설치 · 확인 · 테스트 · 문제 해결 · 재설치
     ├── 운영가이드.txt / .pdf  일상 점검 · Patroni · VIP · 안전장치 · 백업/복구 · 장애 대응
+    ├── comparison.md         다른 배포 도구와 비교
+    ├── ai-guide.md           생성형 AI 에 첨부하는 안내서
     └── src/                  PDF 생성기 (bash docs/src/build_docs.sh)
 ```
 
@@ -185,7 +199,7 @@ postgresql/
 # 버전 올리기 (아래 자동 PR 대신 직접 할 때): modules.lock 을 최신 릴리스로 수정
 bash scripts/update_modules_lock.sh
 # 특정 버전의 sha256 확인
-curl -sL https://github.com/naturalTuna/pgmon/releases/download/v1.1.0/pgmon-1.1.0.tar.gz.sha256
+curl -sL https://github.com/naturalTuna/pgmon/releases/download/vX.Y.Z/pgmon-X.Y.Z.tar.gz.sha256
 # 개발용: 릴리스 대신 로컬 폴더 사용
 PGMON_SRC=~/work/pgmon PGTUNE_SRC=~/work/pgtune bash pg_download.sh
 ```
@@ -238,6 +252,7 @@ PG_BIN=... ETCD_BIN=/path/etcd bash pg_installer/tests/test_ha_patroni.sh       
 bash pg_installer/tests/test_checksums.sh                                          # 무결성 검증 (네트워크 불필요)
 bash pg_installer/tests/test_modules.sh                                            # 도구 받기 · 검증 · 지원 PG 범위 · 자동 갱신 (--online: 실제 릴리스까지)
 PG_BIN=... PGB_TARBALL=/path/pgbouncer-x.y.z.tar.gz bash pg_installer/tests/test_pgbouncer.sh  # pgbouncer 빌드 → 기본 비활성 → enable → scram 접속 → disable
+bash pg_installer/tests/test_docs.sh                                               # AI 안내서의 항목 / 옵션이 스크립트와 같은지
 bash pg_installer/tests/test_node_watch.sh                                         # 재부팅 감지 (ssh/curl 대역)
 PG_BIN=... bash pg_installer/tests/test_uninstall.sh                               # 삭제: dry-run / 범위 / 정지 / 보호장치 / HA 순서
 sudo bash pg_installer/tests/test_vip_dad.sh                                       # VIP 중복 감지 (netns 로 같은 L2 노드 2대, root 필요)

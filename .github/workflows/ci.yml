@@ -58,6 +58,9 @@ jobs:
       - name: 노드 재부팅 감지 (test_node_watch)
         if: ${{ !cancelled() }}
         run: bash pg_installer/tests/test_node_watch.sh
+      - name: 문서가 스크립트와 같은지 (test_docs)
+        if: ${{ !cancelled() }}
+        run: bash pg_installer/tests/test_docs.sh
 
   pg:
     name: PG ${{ matrix.pg }}
