@@ -4,5 +4,5 @@
 #   버전 올리기: update-modules 워크플로가 새 릴리스를 찾아 PR 을 만듦. 직접 하려면 bash scripts/update_modules_lock.sh
 #   여기 없는 모듈(릴리스 전)은 pg_download.sh 가 묻지 않음. 릴리스가 나오면 위 워크플로가 줄을 추가
 pgmon=1.2.0 sha256=1dd3caad329902fab99aa12632638d6831bb8726f5c1a33770f9d8c0d4cb6369
-pgtune=0.3.1 sha256=0a725ba5a55390af653e36ea49e0e13357b88a2f7106476ce5700912ae6a3f2e
+pgtune=0.5.0 sha256=a2e6218a4af1f9d0f1efda5dacf44a059ec0c6b628f576f038d3fddd2b1f9fb0
 pgmig=1.1.1 sha256=d4a75272d2f8759db8533f6fa60d0eeb0c8936e648579c2a64604f6163c945a3
