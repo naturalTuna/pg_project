@@ -167,7 +167,7 @@ jobs:
           grep -q 'no-index' /tmp/install.sh
           sudo -u ci bash -c 'mkdir -p /tmp/rt && cp ~/src/postgresql/installer/patroni_pkgs.tar.gz /tmp/rt/ && PATH=$PATH:/usr/local/bin bash -s -- /tmp/rt < /tmp/install.sh'
           export PATH=$PATH:/usr/local/bin
-          patroni --version; patronictl version; python3 -c 'import psycopg2, etcd; print("psycopg2", psycopg2.__version__)'
+          patroni --version; patronictl version; cd / && python3 -c 'import psycopg2, patroni.dcs.etcd3; print("etcd3 / psycopg2", psycopg2.__version__)'
 
   vip:
     name: VIP 중복 감지

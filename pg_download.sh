@@ -1094,6 +1094,8 @@ if [[ "${INSTALL_MODE}" == "ha" ]]; then
         fi
         ls "${PATRONI_TMP}"/ydiff-*.whl &>/dev/null \
             || error "ydiff 휠이 없습니다 (patronictl 실행에 필요). 로그: ${PKG_LOG}"
+        ls "${PATRONI_TMP}"/python_etcd-*.whl &>/dev/null \
+            || error "python-etcd 휠이 없습니다 (Patroni 가 etcd 에 붙는 데 필요). 로그: ${PKG_LOG}"
         info "Patroni 패키지 다운로드 완료 → ${PATRONI_TMP}/"
         tar -czf "${INSTALLER_DIR}/patroni_pkgs.tar.gz" \
             -C "${INSTALLER_DIR}" patroni_pkgs
