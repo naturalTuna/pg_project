@@ -359,6 +359,13 @@ PY
 
 # ── 디렉토리 생성 함수 (로컬) ────────────────────────────────
 fn_create_dirs_local() {
+    # 최상위 폴더가 없거나 실행 계정 것이 아니면 만들어 줌 (이미 있는 내용물의 소유자는 건드리지 않음)
+    local _b
+    for _b in "${ENGINE_BASE}" "$(dirname "${DATA_PATH}")"; do
+        [[ -w "${_b}" ]] && continue
+        mkdir -p "${_b}" 2>/dev/null && continue
+        sudo mkdir -p "${_b}" && sudo chown "$(id -un):$(id -gn)" "${_b}"
+    done
     mkdir -p "${ENGINE_PATH}/etc" "${DATA_PATH}" "${LOG_PATH}"
     [[ -n "${ARC_PATH}"  ]] && mkdir -p "${ARC_PATH}"
     [[ -n "${BACK_PATH}" ]] && mkdir -p "${BACK_PATH}"
