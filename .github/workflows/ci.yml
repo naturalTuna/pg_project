@@ -144,7 +144,7 @@ jobs:
         run: |
           cp -r "$GITHUB_WORKSPACE" /home/ci/src && chown -R ci: /home/ci/src
           printf '\nha\ny\ny\nn\ny\n' > /tmp/answers
-          sudo -u ci bash -c 'cd ~/src && bash pg_download.sh < /tmp/answers' > /tmp/download.log 2>&1 || { tail -80 /tmp/download.log; exit 1; }
+          sudo -u ci bash -c 'cd ~/src && bash pg_download.sh < /tmp/answers' > /tmp/download.log 2>&1 || { tail -25 /tmp/download.log | cut -c1-300; echo '--- PKG_download.log'; tail -60 /home/ci/src/postgresql/PKG_download.log; exit 1; }
           tail -45 /tmp/download.log
       - name: 번들 확인
         run: |
