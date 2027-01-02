@@ -44,12 +44,15 @@ fn_setup_watchdog() {
     for _h in "${_hosts[@]}"; do
         ssh ${SSH_OPTS} "${_h}" bash >> "${HA_LOG}" 2>&1 <<'RWD'
 _u=$(id -un)
+sudo mkdir -p /etc/modules-load.d /etc/udev/rules.d
 echo softdog | sudo tee /etc/modules-load.d/softdog.conf >/dev/null
 sudo modprobe softdog 2>/dev/null || true
 echo "KERNEL==\"watchdog\", OWNER=\"${_u}\", GROUP=\"${_u}\", MODE=\"0600\"" \
     | sudo tee /etc/udev/rules.d/61-patroni-watchdog.rules >/dev/null
 sudo udevadm control --reload-rules 2>/dev/null || true
-[[ -e /dev/watchdog ]] && sudo chown "${_u}:${_u}" /dev/watchdog && sudo chmod 600 /dev/watchdog
+# 장치가 없어도 0 으로 끝나야 함 (automatic 이면 watchdog 없이 계속. 1 로 끝나면 set -e 로 설치가 조용히 멈춤)
+if [[ -e /dev/watchdog ]]; then sudo chown "${_u}:${_u}" /dev/watchdog; sudo chmod 600 /dev/watchdog; fi
+exit 0
 RWD
         _ok=$(ssh ${SSH_OPTS} "${_h}" "test -w /dev/watchdog && echo y || echo n" 2>/dev/null)
         if [[ "${_ok}" == "y" ]]; then
