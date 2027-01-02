@@ -25,7 +25,7 @@ FROM rockylinux/rockylinux:$EL
 RUN dnf install -y systemd openssh-server openssh-clients sudo cronie iproute iputils procps-ng hostname tar gzip which findutils diffutils python3 && dnf clean all
 RUN useradd -m postgres && echo 'postgres ALL=(ALL) NOPASSWD: ALL' > /etc/sudoers.d/postgres && ssh-keygen -A && rm -f /run/nologin \
  && su postgres -c "mkdir -m700 ~/.ssh && ssh-keygen -q -t rsa -N '' -f ~/.ssh/id_rsa && cp ~/.ssh/id_rsa.pub ~/.ssh/authorized_keys && printf 'StrictHostKeyChecking no\nLogLevel ERROR\n' > ~/.ssh/config && chmod 600 ~/.ssh/*"
-RUN systemctl enable sshd crond
+RUN for d in /postgres /pgdata /pgbackup; do mkdir -p \$d && chown postgres: \$d; done && systemctl enable sshd crond
 CMD ["/usr/sbin/init"]
 D
 docker network create --internal --subnet $SUB.0/24 $NET >/dev/null || exit 1
@@ -33,8 +33,8 @@ n=10; for h in etcd1 db1 db2; do
     docker run -d --name $h --hostname $h --network $NET --ip $SUB.$n --privileged --cgroupns=host -v /sys/fs/cgroup:/sys/fs/cgroup:rw \
         --tmpfs /run --add-host etcd1:$SUB.10 --add-host db1:$SUB.11 --add-host db2:$SUB.12 "$IMG" >/dev/null || exit 1
     n=$((n+1)); done
-sleep 8
-for h in etcd1 db1 db2; do on etcd1 "ssh $h 'sudo -n true && hostname'" | grep -qx $h && ok "SSH / sudo: $h" || bad "SSH / sudo: $h"; done
+for h in etcd1 db1 db2; do for _ in $(seq 30); do docker exec $h systemctl is-active -q sshd systemd-user-sessions 2>/dev/null && break; sleep 1; done; docker exec $h rm -f /run/nologin; done
+for h in etcd1 db1 db2; do on etcd1 "ssh $h 'sudo -n true && hostname'" | grep -qx $h && ok "SSH / sudo: $h" || { bad "SSH / sudo: $h"; on etcd1 "ssh -v $h true" 2>&1 | tail -8; docker exec $h journalctl -u sshd -n 8 --no-pager; }; done
 on etcd1 "timeout 5 bash -c '</dev/tcp/1.1.1.1/443'" 2>/dev/null && bad "인터넷이 됨 (폐쇄망 확인이 안 됨)" || ok "인터넷 안 됨"
 docker cp "$BUNDLE" etcd1:/home/postgres/postgresql && docker exec etcd1 chown -R postgres: /home/postgres/postgresql
 
