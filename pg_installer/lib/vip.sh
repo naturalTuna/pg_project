@@ -155,6 +155,10 @@ vip_lock || exit 1
 case "${ACTION}" in
     on_stop)
         vip_del "callback ${ACTION}" ;;
+    # patroni.service 의 ExecStopPost. Patroni 가 종료하면서 부른 on_stop 은 systemd 가 같이 정리해 버려
+    # VIP 가 구 Leader 에 보정 cron 때까지(최대 20여 초) 남을 수 있음. 비정상 종료 뒤 재시작은 건드리지 않음 (naturalTuna)
+    stop_post)
+        [[ "${SERVICE_RESULT:-success}" != "success" ]] || vip_del "systemd stop" ;;
     on_start|on_restart|on_role_change)
         case "${ROLE}" in
             primary|master) vip_add "callback ${ACTION} role=${ROLE}" ;;

@@ -180,7 +180,7 @@ for h in "${NODES[@]}"; do
     _wd=$(rsh "$h" "ls -l /dev/watchdog 2>/dev/null | awk '{print \$3}'; lsmod | grep -c softdog" | tr '\n' ' ')
     info "watchdog[$h]: owner/softdog = ${_wd}"
     _cr=$(rsh "$h" "crontab -l 2>/dev/null | grep -c 'vip_check.sh'")
-    _pa=$(rsh "$h" "head -3 ${ENGINE_PATH}/etc/patroni/vip_check.sh 2>/dev/null | grep -c 'export PATH'")
+    _pa=$(rsh "$h" "grep -c '^export PATH' ${ENGINE_PATH}/etc/patroni/vip_check.sh 2>/dev/null")
     [[ -z "${VIP}" ]] || { [[ "${_cr}" -ge 1 && "${_pa}" -ge 1 ]] \
         && result PASS "T0 VIP 보정 cron[$h]" "등록됨, PATH 지정됨" \
         || result WARN "T0 VIP 보정 cron[$h]" "cron=${_cr} PATH지정=${_pa} (PATH 없으면 cron 에서 ip 를 못 찾음)"; }

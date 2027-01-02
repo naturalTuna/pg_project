@@ -78,18 +78,31 @@ on etcd1 "cd postgresql && bash \$(ls pg_installer/ha_test.sh ha_test.sh ~/pgha/
 sed 's/\x1b\[[0-9;]*m//g' ha.log | grep -E 'PASS|FAIL|WARN|SKIP|T[0-9]' | tail -70
 [[ $rc -eq 0 ]] && ok "ha_test.sh" || { bad "ha_test.sh (종료 코드 $rc)"; tail -40 ha.log; }
 
-echo "== 4. pgmonhub (이 클러스터에 저장소를 두고 두 노드 감시) =="
+echo "== 4. pgmonhub (가이드대로: etcd 서버에 single PG 를 저장소로, 두 노드 감시) =="
+on etcd1 "cd postgresql && cat > single.conf && chmod 600 single.conf && bash postgresql_install.sh -c single.conf -y" > single.log 2>&1 <<'C'
+DO_INSTALL=y
+PROC_CONTINUE=n
+MODE_SEL=1
+CPU_CORES=2
+MEM_GB=2
+SU_PASS=Rehearsal-2027
+USE_ARCHIVE=n
+USE_BACKUP=n
+CONFIRM=y
+C
+rc=$?; [[ $rc -eq 0 ]] && ok "etcd 서버 single 설치" || { bad "etcd 서버 single 설치 (종료 코드 $rc)"; sed 's/\x1b\[[0-9;]*m//g' single.log | tail -40; }
 on etcd1 bash -s -- $VIP <<'H' > hub.log 2>&1
 set -e; VIP=$1; export PATH=$PATH:/postgres/app/bin PGPASSWORD=Rehearsal-2027
-q() { psql -XAtq -h "$VIP" -U postgres -d "${2:-postgres}" -c "$1"; }
+q() { psql -XAtq -h "$VIP" -U postgres -d postgres -c "$1"; }      # 대상 클러스터
+rq() { psql -XAtq -h 127.0.0.1 -U postgres -d pgmon -c "$1"; }      # 저장소
 q "create role mon login password 'mon-2027'"; q "grant pg_monitor, pg_read_server_files to mon"; q "grant execute on function pg_read_file(text) to mon"
 cd ~/postgresql/monitoring/pgmonhub; export PGMONHUB_HOME=$PWD
-{ printf 'REPO_HOST=%s\nREPO_PORT=5432\nREPO_DBNAME=pgmon\nREPO_USER=pgmon_writer\nREPO_PASS=w-2027-x\nTARGET_COUNT=2\n' "$VIP"
+{ printf 'REPO_HOST=127.0.0.1\nREPO_PORT=5432\nREPO_DBNAME=pgmon\nREPO_USER=pgmon_writer\nREPO_PASS=w-2027-x\nTARGET_COUNT=2\n'
   i=1; for h in db1 db2; do printf 'TARGET_%s_NICKNAME=%s\nTARGET_%s_HOST=%s\nTARGET_%s_PORT=5432\nTARGET_%s_DBNAME=postgres\nTARGET_%s_USER=mon\nTARGET_%s_PASS=mon-2027\n' $i $h $i $h $i $i $i $i; i=$((i+1)); done; } > conf/pgmonhub.conf; chmod 600 conf/pgmonhub.conf
 ( source conf/pgmonhub.conf; source lib/init.sh; init_repo_db postgres "$PGPASSWORD" )
-for h in db1 db2; do q "with r as (insert into pgmon.registered_db (nickname,host,port,dbname,username) values ('$h','$h',5432,'postgres','mon') returning db_id) insert into pgmon.collection_config (db_id,metric_name,interval_sec) select db_id,m,15 from r, unnest(array['dashboard','session','statement','vacuum','object','lock','replication']) m" pgmon; done
+for h in db1 db2; do rq "with r as (insert into pgmon.registered_db (nickname,host,port,dbname,username) values ('$h','$h',5432,'postgres','mon') returning db_id) insert into pgmon.collection_config (db_id,metric_name,interval_sec) select db_id,m,15 from r, unnest(array['dashboard','session','statement','vacuum','object','lock','replication']) m"; done
 bash pgmonhub_ctl.sh start all; sleep 60
-q "select r.nickname||' role='||coalesce(s.ha_role,'')||' cpu='||(s.cpu_usage_pct is not null)||' mem='||coalesce(s.mem_usage_pct,0) from pgmon.registered_db r cross join lateral (select * from pgmon.snap_server_info where db_id=r.db_id order by collected_at desc limit 1) s order by 1" pgmon
+rq "select r.nickname||' role='||coalesce(s.ha_role,'')||' cpu='||(s.cpu_usage_pct is not null)||' mem='||coalesce(s.mem_usage_pct,0) from pgmon.registered_db r cross join lateral (select * from pgmon.snap_server_info where db_id=r.db_id order by collected_at desc limit 1) s order by 1"
 H
 rc=$?; tail -4 hub.log; [[ $rc -eq 0 ]] && grep -qE 'role=primary' hub.log && grep -qE 'role=standby' hub.log && ok "두 노드 수집, 역할 구분" || { bad "pgmonhub 수집"; tail -40 hub.log; }
 on etcd1 'cd ~/postgresql/monitoring/pgmonhub && export PATH=$PATH:/postgres/app/bin && PGMONHUB_SUPER_PASS=Rehearsal-2027 PGMONHUB_ADMIN_PASS=Rehearsal-Web-2027 bash pgmonhub_ctl.sh server-setup && bash pgmonhub_ctl.sh server-start && sleep 3 && curl -sk -o /dev/null -w "HTTP %{http_code}\n" https://127.0.0.1:8443/login' > web.log 2>&1
