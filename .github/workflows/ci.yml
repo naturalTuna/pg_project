@@ -168,6 +168,30 @@ jobs:
           sudo -u ci bash -c 'mkdir -p /tmp/rt && cp ~/src/postgresql/installer/patroni_pkgs.tar.gz /tmp/rt/ && PATH=$PATH:/usr/local/bin bash -s -- /tmp/rt < /tmp/install.sh'
           export PATH=$PATH:/usr/local/bin
           patroni --version; patronictl version; cd / && python3 -c 'import psycopg2, patroni.dcs.etcd3; print("etcd3 / psycopg2", psycopg2.__version__)'
+      - name: 번들 묶기
+        run: tar -cf /tmp/bundle.tar -C /home/ci/src postgresql && ls -lh /tmp/bundle.tar
+      - uses: actions/upload-artifact@v4
+        with: { name: "bundle-el${{ matrix.el }}", path: /tmp/bundle.tar, retention-days: 1, compression-level: 0 }
+
+  rehearsal:
+    name: 폐쇄망 HA 설치 예행연습 (Rocky ${{ matrix.os }})
+    needs: bundle
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: "9",   el: 9 }
+          - { os: "8",   el: 8 }
+          # 번들을 만든 서버보다 마이너 버전이 낮은 서버
+          - { os: "9.3", el: 9 }
+          - { os: "8.8", el: 8 }
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/download-artifact@v4
+        with: { name: "bundle-el${{ matrix.el }}", path: /tmp/b }
+      - run: tar -xf /tmp/b/bundle.tar -C /tmp/b && bash pg_installer/tests/rehearsal.sh ${{ matrix.os }} /tmp/b/postgresql
 
   vip:
     name: VIP 중복 감지

@@ -247,7 +247,7 @@ if [[ -f "${PKG_TGZ}" ]]; then
     ssh ${SSH_OPTS} "${NEW_HOST}" bash -s -- "${_RT}" >> "${HA_LOG}" 2>&1 <<'RPKG'
 RT="$1"; TMP=$(mktemp -d)
 tar -zxf "${RT}/PKG.tar.gz" -C "${TMP}"
-sudo dnf install -y --skip-broken "${TMP}"/PKG/*.rpm || sudo rpm -Uvh --force --nodeps "${TMP}"/PKG/*.rpm || true
+sudo dnf install -y --disablerepo='*' --skip-broken "${TMP}"/PKG/*.rpm || sudo dnf install -y --skip-broken "${TMP}"/PKG/*.rpm || sudo rpm -Uvh --force --nodeps "${TMP}"/PKG/*.rpm || true
 rm -rf "${TMP}" "${RT}"
 RPKG
     info "의존 패키지 설치 완료"

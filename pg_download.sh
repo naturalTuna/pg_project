@@ -631,6 +631,34 @@ case "${DOWNLOAD_PKG,,}" in
                 done
             fi
         fi
+        # 이 서버에 이미 깔려 있어서 빠진 의존 rpm 보충 (naturalTuna)
+        #   dnf 는 설치된 패키지의 의존성을 받지 않음. 예: git 을 깔면 perl 이 따라 들어오고, 그러면 PKG 에 perl 이 빠져
+        #   최소 설치 서버에서 configure 가 "Perl not found" 로 멈춤
+        #   → 빈 루트 기준으로 "OS 기본" 과 "OS 기본 + 빌드 패키지" 를 각각 풀어서 차이만 추가
+        #   OS 기본 쪽은 받은 rpm 과 소스가 같은 것만 추가 (glibc-devel 은 같은 버전의 glibc 를 요구함 → 마이너 버전이 낮은 서버용)
+        info "이미 설치된 패키지 때문에 빠진 의존 rpm 확인 중..."
+        _root="$(mktemp -d)"; _clo="$(mktemp -d)"
+        _rel="$(. /etc/os-release; echo "${VERSION_ID%%.*}")"
+        _solve() { sudo dnf install -y --downloadonly --installroot="${_root}" --releasever="${_rel}" --downloaddir="${_clo}" \
+                       --setopt=install_weak_deps=False --skip-broken "${_ENABLE_OPT[@]}" -x '*.i686' "$@" >> "${PKG_LOG}" 2>&1; }
+        _os_base=(systemd dnf openssh-server openssh-clients sudo passwd cronie NetworkManager firewalld selinux-policy-targeted)
+        if _solve "${_os_base[@]}" && ls "${_clo}"/*.rpm > "${_root}.base" 2>/dev/null && _solve "${_os_base[@]}" "${PKG_LIST[@]}"; then
+            _add=0
+            for _f in "${_clo}"/*.rpm; do
+                grep -qxF "${_f}" "${_root}.base" && continue
+                [[ -f "${PKG_TMP}/${_f##*/}" ]] || { sudo cp "${_f}" "${PKG_TMP}/"; _add=$((_add+1)); }
+            done
+            rpm -qp --nosignature --qf '%{SOURCERPM}\n' "${PKG_TMP}"/*.rpm 2>/dev/null | sort -u > "${_root}.src"
+            while read -r _f; do
+                [[ -f "${PKG_TMP}/${_f##*/}" ]] && continue
+                grep -qxF "$(rpm -qp --nosignature --qf '%{SOURCERPM}' "${_f}" 2>/dev/null)" "${_root}.src" || continue
+                sudo cp "${_f}" "${PKG_TMP}/"; _add=$((_add+1))
+            done < "${_root}.base"
+            info "빠진 의존 rpm ${_add}개 추가"
+        else
+            warn "의존 rpm 전체 확인 실패 (${PKG_LOG}) — OS 만 설치된 깨끗한 서버에서 받은 번들인지 확인하세요."
+        fi
+        sudo rm -rf "${_root}" "${_clo}"; rm -f "${_root}.base" "${_root}.src"
         sudo chown -R "$(id -un):$(id -gn)" "${PKG_TMP}" 2>/dev/null || true
         find "${PKG_TMP}" -maxdepth 1 -name '*.rpm' -exec mv -f -t "${PKG_DIR}" {} +
         rm -rf "${PKG_TMP}"

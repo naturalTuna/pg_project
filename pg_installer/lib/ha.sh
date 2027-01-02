@@ -342,7 +342,9 @@ RMKDIR
 TMP=\$(mktemp -d)
 tar -zxf "${_RT}/PKG.tar.gz" -C "\${TMP}"
 # dnf 로 설치 가능한 것만 설치 (--skip-broken: -devel 등 버전이 안 맞는 일부 때문에 전체가 실패하지 않도록)
-sudo dnf install -y --skip-broken "\${TMP}"/PKG/*.rpm \
+# 저장소는 끔: 폐쇄망에서 기본 repo 가 켜져 있으면 dnf 가 통째로 실패함
+sudo dnf install -y --disablerepo='*' --skip-broken "\${TMP}"/PKG/*.rpm \
+    || sudo dnf install -y --skip-broken "\${TMP}"/PKG/*.rpm \
     || sudo rpm -Uvh --force --nodeps "\${TMP}"/PKG/*.rpm \
     || true
 rm -rf "\${TMP}" "${_RT}"
@@ -398,6 +400,7 @@ Type=simple
 User=${PATRONI_USER}
 ExecStart=/usr/local/bin/patroni ${ENGINE_PATH}/etc/patroni/patroni.yml
 ExecReload=/bin/kill -HUP \\\$MAINPID
+ExecStopPost=-/bin/bash -c "test ! -x ${ENGINE_PATH}/etc/patroni/vip_callback.sh || ${ENGINE_PATH}/etc/patroni/vip_callback.sh stop_post"
 Restart=on-failure
 RestartSec=5
 LimitNOFILE=65536
@@ -445,7 +448,9 @@ SMKDIR
 TMP=\$(mktemp -d)
 tar -zxf "${_RT}/PKG.tar.gz" -C "\${TMP}"
 # dnf 로 설치 가능한 것만 설치 (--skip-broken: -devel 등 버전이 안 맞는 일부 때문에 전체가 실패하지 않도록)
-sudo dnf install -y --skip-broken "\${TMP}"/PKG/*.rpm \
+# 저장소는 끔: 폐쇄망에서 기본 repo 가 켜져 있으면 dnf 가 통째로 실패함
+sudo dnf install -y --disablerepo='*' --skip-broken "\${TMP}"/PKG/*.rpm \
+    || sudo dnf install -y --skip-broken "\${TMP}"/PKG/*.rpm \
     || sudo rpm -Uvh --force --nodeps "\${TMP}"/PKG/*.rpm \
     || true
 rm -rf "\${TMP}" "${_RT}"
@@ -500,6 +505,7 @@ Type=simple
 User=${PATRONI_USER}
 ExecStart=/usr/local/bin/patroni ${ENGINE_PATH}/etc/patroni/patroni.yml
 ExecReload=/bin/kill -HUP \\\$MAINPID
+ExecStopPost=-/bin/bash -c "test ! -x ${ENGINE_PATH}/etc/patroni/vip_callback.sh || ${ENGINE_PATH}/etc/patroni/vip_callback.sh stop_post"
 Restart=on-failure
 RestartSec=5
 LimitNOFILE=65536
@@ -698,8 +704,9 @@ SAPPLY_CONF
         fn_ha_local_pg_restore
     else
         info "etcd 서버에서 엔진 영역 삭제 중: ${ENGINE_BASE}"
-        sudo rm -rf "${ENGINE_BASE}" && info "etcd 서버 정리 완료 (엔진 영역 삭제됨)" \
-            || warn "엔진 영역 삭제 실패 (권한 부족). 수동으로 삭제하세요: sudo rm -rf ${ENGINE_BASE}"
+        # 폴더 자체는 남김: 마운트 지점일 수 있고, 이 서버에 pgmonhub 저장소용 single 을 이어서 설치하기 때문 (naturalTuna)
+        sudo find "${ENGINE_BASE:?}" -mindepth 1 -delete && info "etcd 서버 정리 완료 (엔진 영역 비움)" \
+            || warn "엔진 영역 삭제 실패 (권한 부족). 수동으로 비우세요: ${ENGINE_BASE}"
     fi
     if [[ -n "${_PGBR_SAVE}" ]]; then
         mkdir -p "${ENGINE_BASE}" 2>/dev/null \
