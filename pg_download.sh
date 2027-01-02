@@ -1057,8 +1057,17 @@ if [[ "${INSTALL_MODE}" == "ha" ]]; then
         mkdir -p "${PATRONI_TMP}"
         info "Patroni pip 패키지 다운로드 중..."
         sudo dnf install -y python3-pip >> "${PKG_LOG}" 2>&1 || true
+        # EL8 의 pip 9 는 요즘 휠(manylinux2014)을 몰라서 psycopg2 를 소스로 빌드하려다 실패한다.
+        #   → python 3.6 을 지원하는 마지막 pip 휠을 같이 넣고 그것으로 받음. 대상 서버 설치 때도 같은 휠을 씀 (patroni_common.sh)
+        PIP=(pip3); PIP_OPT=()
+        if (( $(pip3 --version | sed -E 's/^pip ([0-9]+).*/\1/') < 20 )); then
+            pip3 download --no-deps pip==21.3.1 --dest "${PATRONI_TMP}" >> "${PKG_LOG}" 2>&1 \
+                || error "pip 21.3.1 다운로드 실패. 로그: ${PKG_LOG}"
+            PIP=(python3 "${PATRONI_TMP}/pip-21.3.1-py3-none-any.whl/pip"); PIP_OPT=(--only-binary=psycopg2-binary)
+            info "오래된 pip ($(pip3 --version | awk '{print $2}')) → pip 21.3.1 사용 (번들에도 포함)"
+        fi
         # psycopg2-binary: Patroni 가 PostgreSQL 에 붙는 드라이버 (patroni[etcd3] 만으로는 안 받아짐)
-        pip3 download \
+        "${PIP[@]}" download "${PIP_OPT[@]}" \
             "patroni[etcd3]" psycopg2-binary \
             --dest "${PATRONI_TMP}" >> "${PKG_LOG}" 2>&1 \
             || error "Patroni pip 패키지 다운로드 실패. 로그: ${PKG_LOG}"
@@ -1070,7 +1079,7 @@ if [[ "${INSTALL_MODE}" == "ha" ]]; then
         pip3 install --user -q wheel setuptools >> "${PKG_LOG}" 2>&1 || true
         for _sd in "${PATRONI_TMP}"/*.tar.gz; do
             [[ -f "${_sd}" ]] || continue
-            if pip3 wheel --no-deps -w "${PATRONI_TMP}" "${_sd}" >> "${PKG_LOG}" 2>&1; then
+            if "${PIP[@]}" wheel --no-deps -w "${PATRONI_TMP}" "${_sd}" >> "${PKG_LOG}" 2>&1; then
                 rm -f "${_sd}"
             else
                 warn "휠 변환 실패: $(basename "${_sd}") (로그: ${PKG_LOG})"
@@ -1079,7 +1088,7 @@ if [[ "${INSTALL_MODE}" == "ha" ]]; then
         # 그래도 ydiff 휠이 없으면 PyPI 의 최신 ydiff 휠을 받는다
         #   (Patroni 가 요구하는 범위(<1.5) 밖일 수 있지만 patronictl 은 정상 동작함 — 실서버 확인)
         if ! ls "${PATRONI_TMP}"/ydiff-*.whl &>/dev/null; then
-            pip3 download --no-deps --only-binary=:all: ydiff --dest "${PATRONI_TMP}" >> "${PKG_LOG}" 2>&1 \
+            "${PIP[@]}" download --no-deps --only-binary=:all: ydiff --dest "${PATRONI_TMP}" >> "${PKG_LOG}" 2>&1 \
                 && rm -f "${PATRONI_TMP}"/ydiff-*.tar.gz \
                 && warn "ydiff 소스 빌드 실패 → 최신 ydiff 휠로 대체 (patronictl 동작에는 문제 없음)"
         fi

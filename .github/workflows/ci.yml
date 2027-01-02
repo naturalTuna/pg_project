@@ -137,7 +137,7 @@ jobs:
     steps:
       - name: 준비 (설치 스크립트는 root 가 아닌 계정으로)
         run: |
-          dnf install -y -q sudo tar gzip git python3 wget findutils diffutils >/dev/null
+          dnf install -y -q dnf-plugins-core python3-pip sudo tar gzip git python3 wget findutils diffutils >/dev/null
           useradd -m ci && echo 'ci ALL=(ALL) NOPASSWD:ALL' > /etc/sudoers.d/ci
       - uses: actions/checkout@v6
       - name: pg_download.sh (기본 PG 버전, ha, pgmonhub + pgmover, Oracle 파일 없이)
@@ -160,6 +160,14 @@ jobs:
           python3 --version; python3 tools/pgplanwise/pgplanwise.py --help >/dev/null
           monitoring/pgmonhub/bin/pgmonhub-server-amd64 version
           bash tools/pgmover/pgmover.sh --help >/dev/null
+      - name: 번들만으로 Patroni 설치 (대상 서버에서 도는 스크립트 그대로)
+        run: |
+          cd /home/ci/src
+          sed -n "/<<'PATRONI_INSTALL_EOF'/,/^PATRONI_INSTALL_EOF/p" pg_installer/lib/patroni_common.sh | sed '1d;$d' > /tmp/install.sh
+          grep -q 'no-index' /tmp/install.sh
+          sudo -u ci bash -c 'mkdir -p /tmp/rt && cp ~/src/postgresql/installer/patroni_pkgs.tar.gz /tmp/rt/ && PATH=$PATH:/usr/local/bin bash -s -- /tmp/rt < /tmp/install.sh'
+          export PATH=$PATH:/usr/local/bin
+          patroni --version; patronictl version; python3 -c 'import psycopg2, etcd; print("psycopg2", psycopg2.__version__)'
 
   vip:
     name: VIP 중복 감지
