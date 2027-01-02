@@ -174,19 +174,24 @@ jobs:
         with: { name: "bundle-el${{ matrix.el }}", path: /tmp/bundle.tar, retention-days: 1, compression-level: 0 }
 
   rehearsal:
-    name: 폐쇄망 HA 설치 예행연습 (Rocky ${{ matrix.el }})
+    name: 폐쇄망 HA 설치 예행연습 (Rocky ${{ matrix.os }})
     needs: bundle
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
-        el: [9, 8]
+        include:
+          - { os: "9",   el: 9 }
+          - { os: "8",   el: 8 }
+          # 번들을 만든 서버보다 마이너 버전이 낮은 서버
+          - { os: "9.3", el: 9 }
+          - { os: "8.8", el: 8 }
     steps:
       - uses: actions/checkout@v6
       - uses: actions/download-artifact@v4
         with: { name: "bundle-el${{ matrix.el }}", path: /tmp/b }
-      - run: tar -xf /tmp/b/bundle.tar -C /tmp/b && bash pg_installer/tests/rehearsal.sh ${{ matrix.el }} /tmp/b/postgresql
+      - run: tar -xf /tmp/b/bundle.tar -C /tmp/b && bash pg_installer/tests/rehearsal.sh ${{ matrix.os }} /tmp/b/postgresql
 
   vip:
     name: VIP 중복 감지

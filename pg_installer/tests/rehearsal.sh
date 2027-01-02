@@ -6,11 +6,11 @@
 #
 #  인터넷이 안 되는 docker 네트워크에 Rocky 서버 3대(systemd)를 띄우고
 #    설치(3노드 etcd + Patroni + VIP) → ha_test.sh (T0~T6) → pgmonhub 수집 / 웹 → pgplanwise
-#  사용:  bash pg_installer/tests/rehearsal.sh <8|9> <번들 폴더(postgresql/)>      (docker, root 또는 sudo 필요)
+#  사용:  bash pg_installer/tests/rehearsal.sh <8|9|8.8 처럼 마이너까지> <번들 폴더(postgresql/)>      (docker, root 또는 sudo 필요)
 #  컨테이너라 실서버와 다른 것: 커널 / watchdog / 재부팅 / 실제 NIC 는 확인하지 못함
 # ============================================================
 set -uo pipefail
-EL="${1:?8 또는 9}"; BUNDLE="$(cd "${2:?번들 폴더}" && pwd)"
+EL="${1:?Rocky 버전}"; BUNDLE="$(cd "${2:?번들 폴더}" && pwd)"
 NET=pgboxed-rh; SUB=10.99.0; IMG=pgboxed-rh:el$EL; VIP=$SUB.100
 pass=0; fail=0
 ok()  { echo "  [PASS] $1"; pass=$((pass+1)); }
