@@ -92,9 +92,8 @@ bash pgmonhub_ctl.sh start all; sleep 60
 q "select r.nickname||' role='||coalesce(s.ha_role,'')||' cpu='||(s.cpu_usage_pct is not null)||' mem='||coalesce(s.mem_usage_pct,0) from pgmon.registered_db r cross join lateral (select * from pgmon.snap_server_info where db_id=r.db_id order by collected_at desc limit 1) s order by 1" pgmon
 H
 rc=$?; tail -4 hub.log; [[ $rc -eq 0 ]] && grep -qE 'role=primary' hub.log && grep -qE 'role=standby' hub.log && ok "두 노드 수집, 역할 구분" || { bad "pgmonhub 수집"; tail -40 hub.log; }
-on etcd1 'cd ~/postgresql/monitoring/pgmonhub && export PATH=$PATH:/postgres/app/bin && grep -oE "PGMONHUB_[A-Z_]*PASS[A-Z_]*" -rh lib/server_ctl.sh internal 2>/dev/null | sort -u; sed -n "/server-setup/,/^}/p" lib/server_ctl.sh | head -60' > setup.txt 2>&1
-on etcd1 'cd ~/postgresql/monitoring/pgmonhub && export PATH=$PATH:/postgres/app/bin && printf "Rehearsal-2027\nRehearsal-Web-2027\nRehearsal-Web-2027\n" | bash pgmonhub_ctl.sh server-setup && bash pgmonhub_ctl.sh server-start && sleep 3 && curl -sk -o /dev/null -w "HTTP %{http_code}\n" https://127.0.0.1:8443/login' > web.log 2>&1
-grep -q 'HTTP 200' web.log && ok "웹 화면 (https 8443)" || { bad "웹 화면"; tail -25 web.log; cat setup.txt; }
+on etcd1 'cd ~/postgresql/monitoring/pgmonhub && export PATH=$PATH:/postgres/app/bin && PGMONHUB_SUPER_PASS=Rehearsal-2027 PGMONHUB_ADMIN_PASS=Rehearsal-Web-2027 bash pgmonhub_ctl.sh server-setup && bash pgmonhub_ctl.sh server-start && sleep 3 && curl -sk -o /dev/null -w "HTTP %{http_code}\n" https://127.0.0.1:8443/login' > web.log 2>&1
+grep -q 'HTTP 200' web.log && ok "웹 화면 (https 8443)" || { bad "웹 화면"; tail -25 web.log; }
 
 echo "== 5. pgplanwise (OS 기본 python3) =="
 on etcd1 "export PATH=\$PATH:/postgres/app/bin; python3 postgresql/tools/pgplanwise/pgplanwise.py health --dsn 'host=$VIP user=postgres password=Rehearsal-2027 dbname=postgres'" > pw.log 2>&1
