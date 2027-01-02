@@ -1,6 +1,6 @@
 #!/bin/bash
 # SPDX-License-Identifier: MIT
-# Copyright (c) 2026 naturalTuna — https://github.com/naturalTuna/pg_project
+# Copyright (c) 2026 naturalTuna — https://github.com/naturalTuna/pgboxed
 # docs/ai-guide.md 가 스크립트와 맞는지: 응답 파일 항목, 옵션, 지원 PG 범위 (DB 필요 없음)
 set -uo pipefail
 cd "$(dirname "$0")/../.."

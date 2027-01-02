@@ -1,13 +1,13 @@
 ================================================================================
-  pg_project  운영(관리) 가이드
+  pgboxed  운영(관리) 가이드
 ================================================================================
-  대상      : naturalTuna/pg_project 로 설치한 PostgreSQL (single / HA)
+  대상      : naturalTuna/pgboxed 로 설치한 PostgreSQL (single / HA)
   작성일    : 2026-11-09  (11-5 대량 이관 추가: 2026-11-24)
               (VIP 중복 감지 / 재부팅 알림 / ttl / T7 / systemd timer / pgbouncer 추가: 2026-12-18)
-              (pgtune 명령 정리: 2027-01-02)
+              (pgplanwise 명령 정리: 2027-01-02)
   같이 보기 : 아키텍처_가이드.pdf (그림으로 보는 구성 / 장애 동작)
               설치가이드.txt (설치, 테스트, 재설치)
-              pgmon 가이드     (모니터링 상세)  https://github.com/naturalTuna/pgmon 의 docs/
+              pgmonhub 가이드     (모니터링 상세)  https://github.com/naturalTuna/pgmonhub 의 docs/
               ai-guide.md      (생성형 AI 에 첨부하는 안내서)
 
   경로는 기본값 기준.  다르면 바꿔서 읽을 것
@@ -22,8 +22,8 @@
     4. VIP 운영 (HA)
     5. 안전장치 / 노드 추가 / DR (HA)
     6. 백업 / WAL 아카이브 / 복구
-    7. pgmon 모니터링
-    8. 쿼리 튜닝 - pgtune
+    7. pgmonhub 모니터링
+    8. 쿼리 튜닝 - pgplanwise
     9. 장애 대응 플레이북
    10. 로그 위치 모음
    11. 정기 작업 / 변경 작업  (11-5 대량 데이터 이관 / 마이그레이션)
@@ -43,16 +43,16 @@
        (pgbackrest) pgbackrest --stanza=<stanza> info   마지막 백업 시각 / status ok
    [ ] psql -c "select failed_count, last_failed_time from pg_stat_archiver;"
    [ ] df -h /pgdata /pgbackup             80% 미만
-   [ ] pgmon 대시보드 / Alert 화면          활성 Alert 없음
+   [ ] pgmonhub 대시보드 / Alert 화면          활성 Alert 없음
 
   [매주]
-   [ ] pgmon Report: growth (테이블 증가), repl (복제 지연 추이)
-   [ ] pgmon Vacuum: XID wraparound 위험 테이블
-   [ ] pgmon Object: 미사용 인덱스, bloat
+   [ ] pgmonhub Report: growth (테이블 증가), repl (복제 지연 추이)
+   [ ] pgmonhub Vacuum: XID wraparound 위험 테이블
+   [ ] pgmonhub Object: 미사용 인덱스, bloat
    [ ] /pgdata/log/wal_cleanup.log         정리 정상
    [ ] pitr_restore.sh --list              백업 개수 = 보관 개수
        (pgbackrest) pgbackrest --stanza=<stanza> info   full 개수 = 보관 개수
-   [ ] bash pgmon_check.sh                 pgmon 수집 정상
+   [ ] bash pgmonhub_check.sh                 pgmonhub 수집 정상
 
   [분기]
    [ ] switchover 훈련 (3-3)
@@ -181,8 +181,8 @@
     정상으로 돌아오면 RESOLVED 발송. 상태는 2회 연속(약 20초) 같을 때만 발송
 
   알림 채널 연결
-    vip_watch.sh 상단 PGMON_HOME="<pgmon 경로>" 지정
-    -> pgmon conf/notify.conf 의 채널(log / command / webhook) 로 발송
+    vip_watch.sh 상단 PGMON_HOME="<pgmonhub 경로>" 지정
+    -> pgmonhub conf/notify.conf 의 채널(log / command / webhook) 로 발송
     비워두면 ~/pgvip/vip_watch.log 에만 기록
 
   VIP 중복 감지 (vip_check, arping -D)
@@ -202,7 +202,7 @@
     알림  VIP_CONFLICT  CRIT
           노드    /pgdata/log/vip.log, syslog (journalctl -t pgvip),
                   마커 /pgdata/log/.pgvip_<클러스터>.conflict
-          etcd 서버 vip_watch 가 마커를 읽어 pgmon 채널로 바로 발송 (2회 확인 없이)
+          etcd 서버 vip_watch 가 마커를 읽어 pgmonhub 채널로 바로 발송 (2회 확인 없이)
           같은 상태 + 같은 MAC 은 10분에 한 번만
     확인 (조회만)
       sudo arping -D -c 2 -I <dev> <VIP>; echo $?    0 = 중복 없음 / 1 = 다른 장비 응답 (MAC 표시)
@@ -220,7 +220,7 @@
     1) 각 DB 노드: 서비스 + 타이머 생성 (계정 / 경로는 환경에 맞게)
          sudo tee /etc/systemd/system/pgvip-check.service >/dev/null <<'EOF'
          [Unit]
-         Description=pg_project VIP check (vip_check.sh --once)
+         Description=pgboxed VIP check (vip_check.sh --once)
          [Service]
          Type=oneshot
          User=postgres
@@ -228,7 +228,7 @@
          EOF
          sudo tee /etc/systemd/system/pgvip-check.timer >/dev/null <<'EOF'
          [Unit]
-         Description=pg_project VIP check every 5s
+         Description=pgboxed VIP check every 5s
          [Timer]
          OnBootSec=30s
          OnUnitActiveSec=5s
@@ -339,7 +339,7 @@
                               부팅 시각, uptime, 직전 / 현재 Patroni 역할 포함
                               직전 역할이 Primary 면 "watchdog 펜싱 가능성" 표시 -> 9-7
       NODE_UNREACHABLE  WARN  SSH 2분 연속 실패 (다운 / 네트워크 / 재부팅 중). 복구되면 RESOLVED
-    채널  node_watch.sh 상단 PGMON_HOME="<pgmon 경로>" -> pgmon notify.conf 의 채널
+    채널  node_watch.sh 상단 PGMON_HOME="<pgmonhub 경로>" -> pgmonhub notify.conf 의 채널
           항상 남는 곳: ~/pgha/node_watch.log, syslog (journalctl -t pgnode)
     확인 (조회만)
       bash ~/pgha/node_watch.sh --once        노드별 boot_id / uptime / 역할 출력
@@ -495,31 +495,33 @@
 
 
 ================================================================================
- 7. pgmon 모니터링
+ 7. pgmonhub 모니터링
 ================================================================================
 
-  실행 : bash <pgmon 경로>/pgmon.sh
+  실행 : bash <pgmonhub 경로>/pgmonhub.sh
   화면 : 1 대시보드 / 2 세션 / 3 Statement / 4 Vacuum / 5 Object / 6 Alert
          7 설정 / 8 Report / 9 복제
 
  7-1. 수집 데몬 (root 불필요)
-    bash pgmon_ctl.sh status
-    bash pgmon_ctl.sh start   [닉네임|all]
-    bash pgmon_ctl.sh stop    [닉네임|all]       watchdog 재기동 대상에서도 빠짐
-    bash pgmon_ctl.sh restart [닉네임|all]
-    bash pgmon_ctl.sh cron-install               재부팅 자동 시작 + 5분 watchdog
-    bash pgmon_ctl.sh log <닉네임> [줄수]
-    bash pgmon_check.sh                          설치 / 수집 점검 리포트
-    bash pgmon_check.sh --alert-test             Alert 발생 / 해소까지 시험
+    bash pgmonhub_ctl.sh status
+    bash pgmonhub_ctl.sh start   [닉네임|all]
+    bash pgmonhub_ctl.sh stop    [닉네임|all]       watchdog 재기동 대상에서도 빠짐
+    bash pgmonhub_ctl.sh restart [닉네임|all]
+    bash pgmonhub_ctl.sh cron-install               재부팅 자동 시작 + 5분 watchdog
+    bash pgmonhub_ctl.sh log <닉네임> [줄수]
+    bash pgmonhub_ctl.sh server-setup / server-start / server-stop / server-status     웹 화면 (https://<서버>:8443)
+    bash pgmonhub_ctl.sh upgrade --from <옛 pgmon 경로>    예전 번들(monitoring/pgmon)에서 설정과 데이터를 유지하고 올리기
+    bash pgmonhub_check.sh                          설치 / 수집 점검 리포트
+    bash pgmonhub_check.sh --alert-test             Alert 발생 / 해소까지 시험
 
  7-2. 알림 설정
     cp conf/notify.conf.sample conf/notify.conf
     NOTIFY_CHANNELS="log,command"       log / command / webhook
     NOTIFY_MIN_SEVERITY="WARN"          WARN | CRIT
     NOTIFY_COMMAND='... 메일 / 메신저 스크립트 ...'
-      전달 변수: PGMON_EVENT PGMON_SEVERITY PGMON_DB PGMON_METRIC
-                 PGMON_VALUE PGMON_MESSAGE
-    bash pgmon_ctl.sh restart
+      전달 변수: PGMONHUB_EVENT PGMONHUB_SEVERITY PGMONHUB_DB PGMONHUB_METRIC
+                 PGMONHUB_VALUE PGMONHUB_MESSAGE
+    bash pgmonhub_ctl.sh restart
     알림 이력: conf/alerts.log
 
  7-3. 임계값
@@ -533,21 +535,21 @@
  7-5. OS 지표가 "수집 불가"일 때
     DB 방식: GRANT pg_read_server_files TO pgmon_monitor;
              GRANT EXECUTE ON FUNCTION pg_read_file(text) TO pgmon_monitor;
-    SSH 방식: pgmon 서버 -> DB 서버 키 교환 (등록 시 입력한 SSH 유저)
+    SSH 방식: pgmonhub 서버 -> DB 서버 키 교환 (등록 시 입력한 SSH 유저)
 
 
 ================================================================================
- 8. 쿼리 튜닝 - pgtune
+ 8. 쿼리 튜닝 - pgplanwise
 ================================================================================
 
-  pgmon 에서 : 3) Statement -> t -> 번호 선택
+  pgmonhub 에서 : 3) Statement -> t -> 번호 선택
     - 파라미터($1, $2) 가 있으면 실제 값을 넣은 SQL 입력
     - 실행 계정은 업무 테이블 조회 권한이 있는 계정
     - 기본 EXPLAIN 만, EXPLAIN ANALYZE 는 확인 후 실행
-    - 결과 로그: pgmon/conf/pgtune_log/
+    - 결과 로그: pgmonhub/conf/pgplanwise_log/
 
-  CLI 로 (postgresql/tools/pg_tune)
-    T=postgresql/tools/pg_tune/pgtune.py
+  CLI 로 (postgresql/tools/pgplanwise)
+    T=postgresql/tools/pgplanwise/pgplanwise.py
     python3 $T tune        --dsn "$DSN" --sql "SELECT ..."            추정 플랜
     python3 $T tune        --dsn "$DSN" --sql "SELECT ..." --analyze  실측 (DML 은 ROLLBACK)
     python3 $T verify      --dsn "$DSN" --sql "..." --index "CREATE INDEX ON t (c)"
@@ -562,8 +564,8 @@
                     effect                 추천 적용 전후의 실제 시간
                     script / rewrite / plan-log / capture / trend / report
                     --node                 HA 전체 노드 기준으로 안 쓰는 인덱스 판단
-    자세히: https://github.com/naturalTuna/pgtune 의 docs/guide.md
-    EL8 은 기본 python3(3.6) 로 실행되지 않음 -> 설치가이드 11장
+    자세히: https://github.com/naturalTuna/pgplanwise 의 docs/guide.md
+    EL8 / EL9 의 기본 python3 로 실행됨
 
   tune 순서
     진단(규칙 15종) -> 테이블 통계 -> 인덱스 후보(hypopg) ->
@@ -625,7 +627,7 @@
  9-5. 복제 지연 / 끊김
     psql -c "select * from pg_stat_replication;"            (Primary)
     psql -c "select * from pg_stat_wal_receiver;"           (Standby)
-    pgmon 9) 복제 화면 : 지연 bytes / 초, 슬롯 적체
+    pgmonhub 9) 복제 화면 : 지연 bytes / 초, 슬롯 적체
     네트워크 / Standby 디스크 IO / 긴 쿼리(hot_standby 충돌) 확인
     복구 불가 시 reinit (3-6)
 
@@ -667,10 +669,10 @@
   백업                 /pgdata/log/pg_basebackup.log
   pgBackRest           /postgres/app/etc/backup/pgbackrest/log/  (HA 저장소: etcd 서버)
   WAL 정리             /pgdata/log/wal_cleanup.log
-  pgmon collector      pgmon/conf/collector_<닉네임>.log
-  pgmon 알림           pgmon/conf/alerts.log
-  pgmon watchdog       pgmon/conf/watchdog.log
-  pgtune               pgmon/conf/pgtune_log/
+  pgmonhub collector      pgmonhub/conf/collector_<닉네임>.log
+  pgmonhub 알림           pgmonhub/conf/alerts.log
+  pgmonhub watchdog       pgmonhub/conf/watchdog.log
+  pgplanwise               pgmonhub/conf/pgplanwise_log/
 
 
 ================================================================================
@@ -704,7 +706,7 @@
          -> patronictl -c $PYML reload $CL
          복제 유저를 바꾸면 ~/.pgpass 도 갱신
 
- 11-5. 대량 데이터 이관 (마이그레이션, pgmig 등) - HA
+ 11-5. 대량 데이터 이관 (마이그레이션, pgmover 등) - HA
     왜 따로 준비하나
       대량 적재는 데이터 크기 이상으로 WAL 이 나온다 (인덱스 생성 포함).
       그대로 두면 pg_wal 이 두 군데서 쌓인다
@@ -749,7 +751,7 @@
    [2] 이관 중
     du -sh /pgdata/data/pg_wal       -> 대략 max_wal_size 근처에서 더 안 늘어나야 정상
     계속 늘면 : 남은 슬롯(permanent slot), 긴 트랜잭션, 체크포인트 로그 확인
-    pgmig      : JOBS 개 세션이 청크를 병렬 이관 (세션은 synchronous_commit=off).
+    pgmover      : JOBS 개 세션이 청크를 병렬 이관 (세션은 synchronous_commit=off).
                  디스크 IO 가 한계면 JOBS 를 줄인다. index 단계(인덱스 + ANALYZE)도 WAL 이 많음
                  -> 아카이브 / Standby 원복은 index ~ verify ~ fk 까지 끝난 뒤
 

@@ -1,6 +1,6 @@
 #!/bin/bash
 # SPDX-License-Identifier: MIT
-# Copyright (c) 2026 naturalTuna — https://github.com/naturalTuna/pg_project
+# Copyright (c) 2026 naturalTuna — https://github.com/naturalTuna/pgboxed
 # shellcheck disable=SC2034,SC2329  # 설치 lib 가 읽는 입력 변수를 테스트에서 채움 / trap 함수
 # pgbouncer 테스트 — lib/pgbouncer.sh 로 실제 빌드 → (기본 비활성 확인) → enable → scram 접속 → disable
 #   systemd / sudo 가 없는 환경이라 서비스는 pgbouncer -d 대체 경로로 검증 (unit 파일 내용은 따로 확인)

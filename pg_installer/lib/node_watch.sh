@@ -1,6 +1,6 @@
 #!/bin/bash
 # SPDX-License-Identifier: MIT
-# Copyright (c) 2026 naturalTuna — https://github.com/naturalTuna/pg_project
+# Copyright (c) 2026 naturalTuna — https://github.com/naturalTuna/pgboxed
 # ============================================================
 #  lib/node_watch.sh  —  HA 노드 재부팅 감지 + 알림 (etcd 서버의 node_watch.sh)
 #  postgresql_install.sh / add_node.sh 가 source 해서 사용 (단독 실행 X)
@@ -12,7 +12,7 @@
 #    각 노드의 /proc/sys/kernel/random/boot_id (부팅할 때마다 바뀌는 값) 를 SSH 로 읽어
 #    지난번 값과 다르면 NODE_REBOOTED(CRIT) 알림. etcd 서버 자신도 같이 본다.
 #    SSH 가 2분 연속 안 되면 NODE_UNREACHABLE(WARN), 다시 되면 RESOLVED.
-#    알림: node_watch.log + syslog(태그 pgnode) + pgmon notify.sh (PGMON_HOME 지정 시)
+#    알림: node_watch.log + syslog(태그 pgnode) + pgmonhub notify.sh (PGMON_HOME 지정 시)
 #  VIP 사용 여부와 무관하게 HA 설치면 배포 (HA_NODE_WATCH=n 으로 끔)
 # ============================================================
 
@@ -114,7 +114,7 @@ fn_deploy_node_watch() {
         echo 'PATRONI_API_PORT="8008"'
         echo "SSH_OPTS=\"-o BatchMode=yes -o ConnectTimeout=5 -o StrictHostKeyChecking=accept-new -p ${HA_SSH_PORT:-22}\""
         echo "WATCH_HOME=\"${_home}\""
-        echo 'PGMON_HOME=""                 # pgmon 설치 경로를 넣으면 pgmon 알림 채널(notify.conf)로 발송'
+        echo 'PGMON_HOME=""                 # pgmonhub 설치 경로를 넣으면 pgmonhub 알림 채널(notify.conf)로 발송'
         _node_watch_body
     } > "${_home}/node_watch.sh"
     chmod 750 "${_home}/node_watch.sh"

@@ -1,8 +1,8 @@
 #!/bin/bash
 # SPDX-License-Identifier: MIT
-# Copyright (c) 2026 naturalTuna — https://github.com/naturalTuna/pg_project
+# Copyright (c) 2026 naturalTuna — https://github.com/naturalTuna/pgboxed
 # ============================================================
-#  uninstall.sh — pg_project 로 설치한 PostgreSQL 삭제 (single / HA)
+#  uninstall.sh — pgboxed 로 설치한 PostgreSQL 삭제 (single / HA)
 # ============================================================
 #  실행 위치
 #    single : 그 DB 서버에서 (설치 계정)
@@ -252,7 +252,7 @@ do_plan() {
         for pid in $(etcds); do act "정지" "etcd pid ${pid}"; done
     fi
     [ "${ROLE}" = "etcd" ] && [ -x "${ENGINE_PATH}/bin/postgres" ] && \
-        act "유지" "이 서버의 single PostgreSQL (pgmon 저장소 등) — 지우려면 이 서버에서 single 로 따로 uninstall"
+        act "유지" "이 서버의 single PostgreSQL (pgmonhub 저장소 등) — 지우려면 이 서버에서 single 로 따로 uninstall"
     vip_here && act "제거" "VIP ${VIP}"
     p "  [crontab]"
     cron_lines | while IFS= read -r l; do act "제거" "$l"; done
@@ -478,7 +478,7 @@ NAME="${CLUSTER_NAME:-$(hostname -s)}"
 
 echo -e "${BOLD}"
 echo "╔══════════════════════════════════════════════════════╗"
-echo "║   pg_project uninstall  —  $([[ ${EXECUTE} == y ]] && echo '실행 (--execute)   ' || echo '미리보기 (--dry-run)')       ║"
+echo "║   pgboxed uninstall  —  $([[ ${EXECUTE} == y ]] && echo '실행 (--execute)   ' || echo '미리보기 (--dry-run)')       ║"
 echo "╚══════════════════════════════════════════════════════╝"
 echo -e "${NC}"
 echo "  설치 기록 : ${REC_SRC}"

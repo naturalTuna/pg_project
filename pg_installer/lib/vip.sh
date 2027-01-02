@@ -1,6 +1,6 @@
 #!/bin/bash
 # SPDX-License-Identifier: MIT
-# Copyright (c) 2026 naturalTuna — https://github.com/naturalTuna/pg_project
+# Copyright (c) 2026 naturalTuna — https://github.com/naturalTuna/pgboxed
 # ============================================================
 #  lib/vip.sh  —  HA VIP (Primary 를 따라 이동하는 가상 IP)
 #  postgresql_install.sh 가 source 해서 사용 (단독 실행 X)
@@ -19,7 +19,7 @@
 #    4) VIP 중복 감지 (vip_check) — arping -D 로 "다른 MAC 이 같은 VIP 에 응답하는지" 확인
 #       멈췄다 깨어난 구 Primary 가 VIP 를 쥐고 있는 상황을 빨리 정리한다.
 #       리더가 아닌데 중복이면 즉시 제거 / 리더인데 중복이면 다른 노드가 전부 503 일 때만 유지
-#       알림: vip.log + syslog(pgvip) + 마커 → vip_watch 가 pgmon 채널로 발송 (VIP_CONFLICT)
+#       알림: vip.log + syslog(pgvip) + 마커 → vip_watch 가 pgmonhub 채널로 발송 (VIP_CONFLICT)
 #  한계
 #    구 Primary 가 통째로 멈추면(커널 hang, VM 정지) callback 도 vip_check 도 못 돌아 VIP 가 남는다.
 #    새 Primary 의 arping 으로 트래픽은 넘어오지만, 멈춘 노드를 확실히 내리는 건 watchdog(fencing) 영역.
@@ -121,8 +121,8 @@ except Exception:
     [[ ${n} -gt 0 ]]
 }
 
-# 알림: vip.log + syslog(logger, 태그 pgvip) + pgmon notify.sh(PGMON_HOME 지정 시)
-#   + 마커 파일 → etcd 서버 vip_watch 가 SSH 로 읽어 pgmon 채널로 알림
+# 알림: vip.log + syslog(logger, 태그 pgvip) + pgmonhub notify.sh(PGMON_HOME 지정 시)
+#   + 마커 파일 → etcd 서버 vip_watch 가 SSH 로 읽어 pgmonhub 채널로 알림
 #   같은 상태·같은 MAC 은 10분에 한 번만 (계속 겹쳐 있으면 20초마다 알림 폭주 방지)
 CONFLICT_F="${LOG%/*}/.pgvip_${CLUSTER_NAME}.conflict"
 vip_alert() {   # vip_alert <severity WARN|CRIT> <state> <message>
@@ -262,7 +262,7 @@ VIP_IFACE="${HA_VIP_IFACE}"          # 비우면 NODE_IP 를 가진 인터페이
 PATRONI_API_PORT="8008"
 LOG_PATH="${LOG_PATH}"
 VIP_DAD="y"                  # VIP 중복 감지 (arping -D). iputils arping 이 아니면 n
-PGMON_HOME=""                # 이 노드에 pgmon 이 있으면 경로 → pgmon 알림 채널로도 발송
+PGMON_HOME=""                # 이 노드에 pgmonhub 가 있으면 경로 → pgmonhub 알림 채널로도 발송
 VIPCONF
 }
 
@@ -349,7 +349,7 @@ fn_vip_verify() {
 #  vip_watch 는 바깥에서 교차 확인하는 감시자다.
 #    - 리더(REST /primary=200) 가 누구인지, VIP 가 어느 노드에 있는지 확인
 #    - 어긋나면 해당 노드의 vip_check.sh --once 를 SSH 로 실행 (판단은 노드 로컬 기준)
-#    - 상태가 바뀌면 알림 (pgmon notify.sh 가 있으면 그 채널 사용)
+#    - 상태가 바뀌면 알림 (pgmonhub notify.sh 가 있으면 그 채널 사용)
 #  etcd 서버가 죽어도 DB 노드 쪽 VIP 관리는 그대로 동작한다.
 _vip_watch_body() {
 cat <<'VIPWATCH'
@@ -358,7 +358,7 @@ LOG="${WATCH_HOME}/vip_watch.log"
 STATE_F="${WATCH_HOME}/.vip_watch_${CLUSTER_NAME}.state"   # "<마지막 알림 상태>|<직전 관측 상태>|<마지막 리더>"
 log() { echo "[$(date '+%Y-%m-%d %H:%M:%S')] $*" >> "${LOG}"; }
 
-# 알림: pgmon notify.sh 가 있으면 사용, 없으면 로그만
+# 알림: pgmonhub notify.sh 가 있으면 사용, 없으면 로그만
 if [[ -n "${PGMON_HOME}" && -f "${PGMON_HOME}/lib/notify.sh" ]]; then
     # shellcheck source=/dev/null
     source "${PGMON_HOME}/lib/notify.sh"
@@ -499,7 +499,7 @@ fn_deploy_vip_watch() {
         echo "SSH_OPTS=\"-o BatchMode=yes -o ConnectTimeout=3 -o StrictHostKeyChecking=accept-new -p ${HA_SSH_PORT:-22} -o ControlMaster=auto -o ControlPersist=120 -o ControlPath=${VIP_WATCH_HOME}/.ssh-%r@%h:%p\""
         echo "WATCH_HOME=\"${VIP_WATCH_HOME}\""
         echo 'VIP_PING="y"                 # 방화벽이 ICMP 를 막으면 n'
-        echo 'PGMON_HOME=""                 # pgmon 설치 경로를 넣으면 pgmon 알림 채널(notify.conf)로 발송'
+        echo 'PGMON_HOME=""                 # pgmonhub 설치 경로를 넣으면 pgmonhub 알림 채널(notify.conf)로 발송'
         _vip_watch_body
     } > "${VIP_WATCH_HOME}/vip_watch.sh"
     chmod 750 "${VIP_WATCH_HOME}/vip_watch.sh"

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-# Copyright (c) 2026 naturalTuna — https://github.com/naturalTuna/pg_project
+# Copyright (c) 2026 naturalTuna — https://github.com/naturalTuna/pgboxed
 """
 아키텍처 가이드 (그림 포함) 생성기
   python3 docs/src/build_arch.py            → docs/아키텍처_가이드.html, docs/아키텍처_가이드.pdf
@@ -112,7 +112,7 @@ def fig_overview():
     b.append(box(10, 40, 210, 250, "인터넷 서버", ["(설치 서버와 같은 OS/메이저)"], "inet", sub="다운로드"))
     b.append(chip(25, 100, 180, "bash pg_download.sh", "inet", bold=True))
     for i, s in enumerate(["PG 소스 + 의존 rpm (PKG)", "extension 소스 (git 태그)", "pgBackRest 소스",
-                           "etcd + Patroni wheel (ha)", "pgmon / pgtune", "BUILD_LOCK.txt"]):
+                           "etcd + Patroni wheel (ha)", "pgmonhub / pgplanwise", "BUILD_LOCK.txt"]):
         b.append(text(30, 145 + i * 22, "• " + s, 11))
     # 반입
     b.append(arrow([(220, 165), (300, 165)], "반입", lx=260, ly=152))
@@ -131,10 +131,10 @@ def fig_overview():
     b.append(text(612, 240, "필요하면  add_node.sh → 3-node / DR", 10.5, anchor="middle", color=MUTED))
     # 운영 도구
     b.append(box(315, 260, 420, 115, "운영", [], "plain"))
-    b.append(chip(330, 290, 190, "pgmon  (TUI + 수집 데몬)", "repo"))
-    b.append(chip(530, 290, 190, "pgtune  (규칙 기반 튜너)", "repo"))
-    b.append(text(330, 335, "pgmon: 대시보드·세션·Statement·Vacuum·Alert·복제", 10.5))
-    b.append(text(330, 355, "pgtune: EXPLAIN 규칙 진단 → hypopg / pg_hint_plan 검증", 10.5))
+    b.append(chip(330, 290, 190, "pgmonhub  (TUI + 수집 데몬)", "repo"))
+    b.append(chip(530, 290, 190, "pgplanwise  (규칙 기반 튜너)", "repo"))
+    b.append(text(330, 335, "pgmonhub: 대시보드·세션·Statement·Vacuum·Alert·복제", 10.5))
+    b.append(text(330, 355, "pgplanwise: EXPLAIN 규칙 진단 → hypopg / pg_hint_plan 검증", 10.5))
     b.append(arrow([(395, 165), (395, 260)], dash=True))
     b.append(arrow([(540, 240), (540, 260)], dash=True))
     return svg(760, 400, "".join(b))
@@ -155,8 +155,8 @@ def fig_package():
         ("installer/pgbackrest/", "pgBackRest 소스 + 휠"),
         ("installer/etcd-*.tar.gz", "etcd (ha)"),
         ("installer/patroni_pkgs.tar.gz", "Patroni wheel (ha)"),
-        ("monitoring/pgmon/", "pgmon"),
-        ("tools/pg_tune/", "pgtune"),
+        ("monitoring/pgmonhub/", "pgmonhub"),
+        ("tools/pgplanwise/", "pgplanwise"),
     ]
     for i, (a, c) in enumerate(rows):
         y = 50 + i * 22
@@ -200,8 +200,8 @@ def fig_single():
     b.append(text(255, 162, "로컬 저장소 /pgbackup/pgbackrest", 10))
     b.append(text(255, 177, "full/diff 크론 · pgbr_restore.sh", 10))
     b.append(chip(25, 150, 200, "~/.postgresrc  (env + alias)", "plain"))
-    b.append(chip(25, 182, 200, "(선택) pgmon / pgtune", "plain"))
-    b.append(text(25, 236, "pgmon 저장소 DB 도 이렇게 single 로 설치 (보통 etcd 서버에)", 10, color=MUTED))
+    b.append(chip(25, 182, 200, "(선택) pgmonhub / pgplanwise", "plain"))
+    b.append(text(25, 236, "pgmonhub 저장소 DB 도 이렇게 single 로 설치 (보통 etcd 서버에)", 10, color=MUTED))
     b.append(box(520, 70, 230, 120, "앱", ["psql / JDBC → :5432", "", "로컬 / 외부 접속 모두", "scram-sha-256"], "app"))
     b.append(arrow([(520, 110), (490, 110)]))
     return svg(760, 260, "".join(b))
@@ -214,7 +214,7 @@ def fig_ha():
     # etcd 서버
     b.append(box(560, 70, 190, 300, "etcd 서버", ["설치 실행 서버"], "etcd"))
     for i, (s, k) in enumerate([("etcd  :2379/2380", "etcd"), ("vip_watch.sh (감시)", "etcd"),
-                                ("pgBackRest 저장소", "repo"), ("pgmon + 저장소 DB", "repo"), ("add_node / ha_test", "plain")]):
+                                ("pgBackRest 저장소", "repo"), ("pgmonhub + 저장소 DB", "repo"), ("add_node / ha_test", "plain")]):
         b.append(chip(572, 115 + i * 34, 166, s, k))
     b.append(text(572, 300, "※ PG 엔진은 설치 후 삭제", 10, color=MUTED))
     b.append(text(572, 316, "   (pgBackRest 실행 파일만 남김)", 10, color=MUTED))
@@ -253,7 +253,7 @@ def fig_ha_roles_table():
 <tr><th>서버</th><th>설치 / 실행되는 것</th><th>죽으면</th></tr>
 <tr><td><b>Primary</b></td><td>PostgreSQL, Patroni(systemd), VIP 스크립트(callback + cron), softdog, pgBackRest(archive-push), (3-node) etcd</td><td>약 30~40초 뒤 Standby 자동 승격 + VIP 이동</td></tr>
 <tr><td><b>Standby</b></td><td>Primary 와 동일 (Patroni 가 pg_basebackup 으로 클론)</td><td>복제만 끊김, 서비스 계속. 살아나면 자동 재합류</td></tr>
-<tr><td><b>etcd 서버</b></td><td>etcd, vip_watch(감시·알림), pgBackRest 저장소 + 백업 크론, pgmon (+ 저장소 DB single)</td><td>3-node etcd 면 영향 없음 / 1-node 면 failsafe_mode 로 Primary 유지(그동안 failover 불가). 감시·백업만 멈춤</td></tr>
+<tr><td><b>etcd 서버</b></td><td>etcd, vip_watch(감시·알림), pgBackRest 저장소 + 백업 크론, pgmonhub (+ 저장소 DB single)</td><td>3-node etcd 면 영향 없음 / 1-node 면 failsafe_mode 로 Primary 유지(그동안 failover 불가). 감시·백업만 멈춤</td></tr>
 </table>"""
 
 
@@ -280,7 +280,7 @@ def fig_install_phases():
             b.append(arrow([(x + w, 68), (x + w + gap, 68)], width=1.3))
     b.append(text(8, 140, "• 하나라도 실패하면 조치 방법을 출력하고 멈춤 (pre-flight). 설치 로그: /pgdata/log/pg_install.log, ha_setup.log", 10.5, color=MUTED))
     b.append(text(8, 158, "• Primary 는 REST /primary=200, Standby 는 /replica=200 이 될 때까지 기다린 뒤 다음 단계로 (systemctl active 만 보지 않음)", 10.5, color=MUTED))
-    b.append(text(8, 176, "• etcd 서버에 single PG(pgmon 저장소)가 있으면 PHASE 2 전에 엔진을 옮겨두고 PHASE 6(또는 실패 시)에 되돌린 뒤 재기동", 10.5, color=MUTED))
+    b.append(text(8, 176, "• etcd 서버에 single PG(pgmonhub 저장소)가 있으면 PHASE 2 전에 엔진을 옮겨두고 PHASE 6(또는 실패 시)에 되돌린 뒤 재기동", 10.5, color=MUTED))
     return svg(760, 186, "".join(b))
 
 
@@ -385,7 +385,7 @@ def fig_vip():
     b.append(text(488, 125, "vip_check.sh --once 원격 실행", 10.3))
     b.append(text(488, 151, "알림: LEADER_CHANGED · VIP_FIXED ·", 10.3))
     b.append(text(488, 167, "MULTI_LEADER · NO_LEADER · ...", 10.3))
-    b.append(text(488, 183, "→ pgmon notify.conf 채널로 발송", 10.3))
+    b.append(text(488, 183, "→ pgmonhub notify.conf 채널로 발송", 10.3))
     b.append(text(488, 214, "죽어도 1, 2 는 노드에서 계속 동작", 10, color=MUTED))
     b.append(text(488, 240, "로그: ~/pgvip/vip_watch.log", 10, color=MUTED))
     b.append(arrow([(450, 110), (310, 110)], "REST :8008", color="#C27A00", lx=380, ly=100))
@@ -454,12 +454,12 @@ def fig_addnode():
 
 def fig_pgmon():
     b = []
-    b.append(box(10, 10, 330, 270, "pgmon 서버 (보통 etcd 서버)", [], "repo"))
-    b.append(chip(25, 48, 300, "pgmon.sh  (터미널 화면)", "repo", bold=True))
-    b.append(text(30, 88, "1 대시보드 2 세션 3 Statement(→pgtune)", 10.3))
+    b.append(box(10, 10, 330, 270, "pgmonhub 서버 (보통 etcd 서버)", [], "repo"))
+    b.append(chip(25, 48, 300, "pgmonhub.sh  (터미널 화면)", "repo", bold=True))
+    b.append(text(30, 88, "1 대시보드 2 세션 3 Statement(→pgplanwise)", 10.3))
     b.append(text(30, 104, "4 Vacuum 5 Object 6 Alert 7 설정 8 Report 9 복제", 10.3))
     b.append(chip(25, 120, 300, "collector (DB 별 1개, setsid 상주)", "repo"))
-    b.append(text(30, 160, "pgmon_ctl.sh start/stop/status/cron-install", 10.3))
+    b.append(text(30, 160, "pgmonhub_ctl.sh start/stop/status/cron-install", 10.3))
     b.append(text(30, 176, "crontab: 재부팅 자동 시작 + 5분 watchdog", 10.3))
     b.append(chip(25, 192, 300, "저장소 DB  pgmon  (single PG)", "pri"))
     b.append(text(30, 232, "Alert 30초마다 체크 → notify.conf", 10.3))
@@ -472,7 +472,7 @@ def fig_pgmon():
     b.append(text(432, 104, "           실패 시 SSH cat /proc/...", 10.3))
     b.append(arrow([(325, 131), (420, 70)], "수집 (주기별 SQL)", lx=372, ly=92))
     b.append(box(420, 150, 330, 130, "점검 / 알림", [], "plain"))
-    b.append(text(432, 190, "pgmon_check.sh : 설치·수집 정상 리포트", 10.3))
+    b.append(text(432, 190, "pgmonhub_check.sh : 설치·수집 정상 리포트", 10.3))
     b.append(text(432, 208, "   (C1 저장소 ~ C7 Alert 시험)", 10.3))
     b.append(text(432, 232, "vip_watch.sh 도 같은 notify 채널 사용", 10.3))
     b.append(text(432, 256, "수집 주기: session/lock/repl 15초, 대시 30초", 10, color=MUTED))
@@ -480,10 +480,10 @@ def fig_pgmon():
     return svg(760, 290, "".join(b))
 
 
-def fig_pgtune():
+def fig_pgplanwise():
     b = []
     steps = [
-        ("SQL", "pgmon Statement t\n또는 CLI", "app"),
+        ("SQL", "pgmonhub Statement t\n또는 CLI", "app"),
         ("진단", "EXPLAIN 규칙 15종\n+ 시간 핫스팟", "plain"),
         ("통계", "ANALYZE 시점\n변경률 · dead", "plain"),
         ("인덱스 후보", "hypopg 가상 인덱스\n채택 여부 · cost", "repo"),
@@ -517,7 +517,7 @@ def ports_table():
         ("etcd 서버 → DB 노드", "22", "SSH (설치, vip_watch, pgBackRest 백업)"),
         ("DB 노드 → etcd 서버", "22", "SSH (pgBackRest archive-push)"),
         ("Primary ↔ Standby", "22", "SSH (설치)"),
-        ("pgmon 서버 → DB 노드", "5432 / 22", "수집 / OS 지표 SSH fallback"),
+        ("pgmonhub 서버 → DB 노드", "5432 / 22", "수집 / OS 지표 SSH fallback"),
     ]
     t = "<table><tr><th>출발 → 도착</th><th>포트</th><th>용도</th></tr>"
     for a, p, c in rows:
@@ -538,7 +538,7 @@ def dirs_table():
         ("~/.postgresrc", "PGHOME, PGDATA, PATH, alias (pgstart, pglog ...)", "DB 노드"),
         ("~/pgvip/", "vip_watch.sh, vip_watch.log", "etcd 서버"),
         ("/etc/etcd/etcd.conf, /var/lib/etcd", "etcd 설정 / 데이터 (systemd: etcd)", "etcd 노드"),
-        ("pgmon/conf/", "pgmon.conf(600), notify.conf, collector 로그, pgtune_log/", "pgmon 서버"),
+        ("pgmonhub/conf/", "pgmonhub.conf(600), notify.conf, collector 로그, pgplanwise_log/", "pgmonhub 서버"),
     ]
     t = "<table><tr><th>경로 (기본값)</th><th>내용</th><th>위치</th></tr>"
     for a, c, w in rows:
@@ -552,20 +552,20 @@ def dirs_table():
 def build_html():
     S = []
     S.append("""<div class="cover">
-<div class="ctitle">pg_project 아키텍처 가이드</div>
+<div class="ctitle">pgboxed 아키텍처 가이드</div>
 <div class="csub">폐쇄망 PostgreSQL 설치 · HA · 백업 · 모니터링 · 튜닝 — 그림으로 보는 구성</div>
-<div class="cmeta">naturalTuna/pg_project · RHEL 계열 8/9 (Rocky, Alma) x86_64 · 2026-12</div>
+<div class="cmeta">naturalTuna/pgboxed · RHEL 계열 8/9 (Rocky, Alma) x86_64 · 2026-12</div>
 <div class="toc"><b>목차</b><ol>
 <li>한눈에 보기</li><li>패키지 (pg_download.sh)</li><li>single 구성</li><li>HA 구성</li>
 <li>HA 설치 흐름</li><li>장애 시 동작</li><li>안전장치 (split-brain / 유실 방지)</li><li>VIP 3중 관리</li>
-<li>백업 — basebackup vs pgBackRest</li><li>노드 추가 / DR</li><li>모니터링 — pgmon</li><li>쿼리 튜닝 — pgtune</li>
+<li>백업 — basebackup vs pgBackRest</li><li>노드 추가 / DR</li><li>모니터링 — pgmonhub</li><li>쿼리 튜닝 — pgplanwise</li>
 <li>포트 · 디렉토리</li></ol>
-<p class="note">같이 보기: 설치가이드(명령어, 체크리스트) · 운영가이드(일상 점검, 장애 대응) · pgmon 가이드(github.com/naturalTuna/pgmon)</p></div>
+<p class="note">같이 보기: 설치가이드(명령어, 체크리스트) · 운영가이드(일상 점검, 장애 대응) · pgmonhub 가이드(github.com/naturalTuna/pgmonhub)</p></div>
 </div>""")
 
     S.append('<h1>1. 한눈에 보기</h1>')
     S.append('<p>인터넷이 되는 서버에서 설치에 필요한 모든 것을 <code>postgresql/</code> 한 디렉토리로 모으고, 그걸 폐쇄망으로 옮겨 '
-             '<b>소스 빌드 → initdb → 튜닝 → 백업 → (HA) Patroni 구성</b>까지 스크립트 한 번으로 끝낸다. 운영은 pgmon(모니터링)과 pgtune(튜닝)으로.</p>')
+             '<b>소스 빌드 → initdb → 튜닝 → 백업 → (HA) Patroni 구성</b>까지 스크립트 한 번으로 끝낸다. 운영은 pgmonhub(모니터링)과 pgplanwise(튜닝)으로.</p>')
     S.append(fig(fig_overview(), "그림 1. 전체 흐름"))
 
     S.append('<h1>2. 패키지 (pg_download.sh)</h1>')
@@ -575,7 +575,7 @@ def build_html():
 
     S.append('<h1>3. single 구성</h1>')
     S.append(fig(fig_single(), "그림 3. single — DB 서버 1대"))
-    S.append('<p class="note">pgmon 저장소 DB 도 이 방식으로 설치한다. HA 라면 보통 etcd 서버에 single 로 하나 두고 pgmon 을 같이 돌린다.</p>')
+    S.append('<p class="note">pgmonhub 저장소 DB 도 이 방식으로 설치한다. HA 라면 보통 etcd 서버에 single 로 하나 두고 pgmonhub 를 같이 돌린다.</p>')
 
     S.append('<h1>4. HA 구성</h1>')
     S.append('<p>3대: <b>etcd 서버</b>(설치 실행 + 감시 + 백업 저장소) · <b>Primary</b> · <b>Standby</b>. '
@@ -620,13 +620,13 @@ def build_html():
     S.append('<p>etcd 서버에서 <code>bash add_node.sh</code>. 새 서버는 계정·sudo·디렉토리·/etc/hosts·SSH 키만 준비하고 PG 는 설치하지 않는다.</p>')
     S.append(fig(fig_addnode(), "그림 10. add_node.sh 두 가지 방식"))
 
-    S.append('<h1>11. 모니터링 — pgmon</h1>')
+    S.append('<h1>11. 모니터링 — pgmonhub</h1>')
     S.append('<p>psql + bash 만으로 동작하는 터미널 모니터링. 수집은 DB 별 collector 프로세스가 하고(root 불필요), 데이터는 저장소 DB <code>pgmon</code> 에 쌓는다.</p>')
-    S.append(fig(fig_pgmon(), "그림 11. pgmon 구조"))
+    S.append(fig(fig_pgmon(), "그림 11. pgmonhub 구조"))
 
-    S.append('<h1>12. 쿼리 튜닝 — pgtune</h1>')
-    S.append('<p>AI 없이 규칙 진단 + 실제 검증. pgmon Statement 화면에서 <code>t</code> → 번호로 바로 실행하거나 CLI 로 쓴다.</p>')
-    S.append(fig(fig_pgtune(), "그림 12. pgtune tune 파이프라인"))
+    S.append('<h1>12. 쿼리 튜닝 — pgplanwise</h1>')
+    S.append('<p>AI 없이 규칙 진단 + 실제 검증. pgmonhub Statement 화면에서 <code>t</code> → 번호로 바로 실행하거나 CLI 로 쓴다.</p>')
+    S.append(fig(fig_pgplanwise(), "그림 12. pgplanwise tune 파이프라인"))
     S.append("""<table>
 <tr><th>진단 규칙 (예)</th><th>조치 방향</th></tr>
 <tr><td>대부분 버리는 Seq Scan / 인덱스 후 Filter 로 대부분 버림</td><td>단일 · 복합 인덱스 후보 (hypopg 로 검증)</td></tr>
@@ -648,14 +648,14 @@ def build_html():
 <tr><td>pg_hba</td><td>전부 <b>scram-sha-256</b> (trust 없음, 로컬 소켓 포함). 복제 허용은 노드 IP <code>/32</code> 만</td></tr>
 <tr><td>superuser / 복제 유저 비밀번호</td><td>설치 때 입력, 비우면 24자 자동 생성 → 설치 계정 <code>~/.pgpass</code> (0600)</td></tr>
 <tr><td>Patroni REST API</td><td>쓰기 API(switchover / restart / config)는 인증 필요. GET 헬스체크는 인증 없음</td></tr>
-<tr><td>pgmon 저장소 role</td><td>기본 비밀번호 없음. <code>pgmon_writer</code> 만 로그인 가능하고 비밀번호는 최초 실행 때 입력</td></tr>
+<tr><td>pgmonhub 저장소 role</td><td>기본 비밀번호 없음. <code>pgmon_writer</code> 만 로그인 가능하고 비밀번호는 최초 실행 때 입력</td></tr>
 </table>
 <h2>운영 전 확인</h2>
 <ul>
 <li>비밀번호를 자동 생성했으면 <code>~/.pgpass</code> 의 값을 따로 보관</li>
 <li>방화벽: 8008 은 노드 / etcd 서버만, 2379·2380 은 etcd 노드끼리만 (etcd 인증 / TLS 는 미적용)</li>
 <li>설치 계정 sudo NOPASSWD: ALL → 운영 시 systemctl patroni, ip, arping 정도로 축소 가능 (운영가이드 2-1)</li>
-<li><b>2026-11 이전 pgmon 저장소</b>: role 비밀번호가 role 이름과 같을 수 있음 → pgmon 가이드 9장 ②</li>
+<li><b>2026-11 이전 pgmonhub 저장소</b>: role 비밀번호가 role 이름과 같을 수 있음 → pgmonhub 가이드 9장 ②</li>
 </ul>""")
     return S
 
@@ -687,7 +687,7 @@ ul { margin: 4px 0 8px 18px; padding: 0; }
 
 def main():
     body = "\n".join(build_html())
-    doc = (f"<!DOCTYPE html><html lang='ko'><head><meta charset='utf-8'><title>pg_project 아키텍처 가이드</title>"
+    doc = (f"<!DOCTYPE html><html lang='ko'><head><meta charset='utf-8'><title>pgboxed 아키텍처 가이드</title>"
            f"<style>{CSS}</style></head><body>{body}</body></html>")
     with open(OUT_HTML, "w", encoding="utf-8") as f:
         f.write(doc)
@@ -702,7 +702,7 @@ def main():
             pg = await b.new_page()
             await pg.goto("file://" + OUT_HTML, wait_until="load")
             foot = ("<div style='font-size:7pt;width:100%;text-align:center;color:#888;font-family:Noto Sans CJK KR'>"
-                    "pg_project 아키텍처 가이드 — <span class='pageNumber'></span> / <span class='totalPages'></span></div>")
+                    "pgboxed 아키텍처 가이드 — <span class='pageNumber'></span> / <span class='totalPages'></span></div>")
             await pg.pdf(path=OUT_PDF, format="A4", print_background=True, display_header_footer=True,
                          header_template="<div></div>", footer_template=foot,
                          margin={"top": "13mm", "bottom": "15mm", "left": "12mm", "right": "12mm"})

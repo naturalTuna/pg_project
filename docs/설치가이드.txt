@@ -1,12 +1,12 @@
 ================================================================================
-  pg_project  설치 가이드
+  pgboxed  설치 가이드
 ================================================================================
-  대상      : naturalTuna/pg_project  (도구 pgmon / pgtune / pgmig 은 별도 레포 릴리스 사용)
+  대상      : naturalTuna/pgboxed  (도구 pgmonhub / pgplanwise / pgmover 는 별도 레포 릴리스 사용)
   OS        : RHEL 계열 8/9 (Rocky, Alma), x86_64
   작성일    : 2026-11-09  (최종 수정 2027-01-02)
   같이 보기 : 아키텍처_가이드.pdf  (그림으로 보는 구성 / 장애 동작)
               운영가이드.txt       (설치 후 관리 / 장애 대응)
-              pgmon 가이드         (모니터링 상세)  https://github.com/naturalTuna/pgmon 의 docs/
+              pgmonhub 가이드         (모니터링 상세)  https://github.com/naturalTuna/pgmonhub 의 docs/
               comparison.md        (다른 배포 도구와 비교)
               ai-guide.md          (생성형 AI 에 첨부하는 안내서)
 
@@ -30,7 +30,7 @@
 ================================================================================
 
   pg_download.sh           [인터넷 서버] PG 소스, 의존 rpm, extension, pgBackRest,
-                           etcd, Patroni wheel, pgmon, pgtune 을 postgresql/ 로 패키징
+                           etcd, Patroni wheel, pgmonhub, pgplanwise 를 postgresql/ 로 패키징
   postgresql_install.sh    [폐쇄망 서버] 소스 빌드 -> initdb -> 튜닝 -> 백업 -> (HA) Patroni
     lib/common.sh            출력, conf 생성, rpm 설치, PG/extension 빌드
     lib/input.sh             입력 / 응답 파일 / 확인 화면
@@ -43,9 +43,9 @@
   add_node.sh              HA 노드 추가 (A: 3-node / B: DR standby cluster)
   ha_test.sh               HA 동작 자동 테스트 + 리포트
   uninstall.sh             삭제 (기본 --dry-run, 범위 옵션, HA 는 etcd 서버에서 전체)
-  monitoring/pgmon         터미널 모니터링 (수집 데몬 + 알림), pgmon_check.sh 점검
-  tools/pg_tune            pgtune. 규칙 기반 쿼리 튜너 (hypopg / pg_hint_plan 검증). Python 3.7 이상 필요
-  tools/pgmig              pgmig. Oracle -> PostgreSQL 이관 (다운로드 때 고른 경우만)
+  monitoring/pgmonhub         터미널 모니터링 (수집 데몬 + 알림), pgmonhub_check.sh 점검
+  tools/pgplanwise            pgplanwise. 규칙 기반 쿼리 튜너 (hypopg / pg_hint_plan 검증). Python 3.6 이상
+  tools/pgmover              pgmover. Oracle -> PostgreSQL 이관 (다운로드 때 고른 경우만)
 
 
 ================================================================================
@@ -54,7 +54,7 @@
 
  2-1. single
    DB 서버 1대: PostgreSQL + 백업(basebackup 또는 pgBackRest 로컬 저장소)
-   pgmon 저장소 DB 도 이 방식으로 설치 (HA 면 보통 etcd 서버에)
+   pgmonhub 저장소 DB 도 이 방식으로 설치 (HA 면 보통 etcd 서버에)
 
  2-2. HA (3대)
                      +----------------------------------+
@@ -62,7 +62,7 @@
                      |   etcd (1노드 or 3노드 중 1)     |
                      |   vip_watch.sh  (감시자)         |
                      |   pgBackRest 저장소 (선택)       |
-                     |   pgmon + 저장소 DB (선택)       |
+                     |   pgmonhub + 저장소 DB (선택)       |
                      +----------------+-----------------+
                        2379/2380      |  SSH / REST 8008
               +-----------------------+---------------------+
@@ -94,7 +94,8 @@
    etcd 서버 -> DB 노드              22          SSH (설치, vip_watch, pgBackRest 백업)
    DB 노드 -> etcd 서버              22          SSH (pgBackRest archive-push)
    Primary <-> Standby               22          SSH (설치)
-   pgmon 서버 -> DB 노드             5432 / 22   수집 / OS 지표 SSH fallback
+   pgmonhub 서버 -> DB 노드             5432 / 22   수집 / OS 지표 SSH fallback
+   사용자 PC -> pgmonhub 서버           8443        웹 화면 (선택)
 
  2-4. 설치 후 디렉토리 (기본값)
    /postgres/app                         엔진 (bin, lib, share)
@@ -132,7 +133,7 @@
          HA 는 etcd 서버 포함 3대 모두 (etcd 서버에서 빌드 + 로그 기록)
          pgBackRest(HA) 면 etcd 서버 /pgbackup 에 백업 들어갈 공간 확보
    [ ] (ko_KR.utf8 DB 를 쓸 때만) 로케일 존재 확인 (locale -a | grep -i ko_KR)
-   [ ] crontab 사용 가능 (cronie) - 백업 / VIP / pgmon 크론
+   [ ] crontab 사용 가능 (cronie) - 백업 / VIP / pgmonhub 크론
 
   [HA 추가]
    [ ] 세 서버 /etc/hosts 에 etcd / primary / standby 등록 (모든 서버 동일하게)
@@ -156,8 +157,8 @@
  4. [1단계] 패키지 다운로드 - 인터넷 서버
 ================================================================================
 
-  $ git clone https://github.com/naturalTuna/pg_project.git
-  $ cd pg_project
+  $ git clone https://github.com/naturalTuna/pgboxed.git
+  $ cd pgboxed
   $ bash pg_download.sh                          # 기본
   $ bash pg_download.sh --verify                 # 시험 빌드까지 (빌드 환경 설치됨, 수 분 추가)
   $ bash pg_download.sh --lock BUILD_LOCK.txt    # 예전과 같은 구성으로 다시 받기
@@ -166,13 +167,13 @@
     PostgreSQL 버전   15 ~ 19 지원. 범위 밖이면 받기 전에 알리고 계속할지 물음
                       지원 중인 버전 표에서 선택 (기본: 두 번째 최신 메이저의 최신 마이너)
     설치 모드         single / ha  (ha 면 etcd, Patroni wheel 추가)
-    pgmon 포함        Y 권장
-    pgmig 포함        기본 N. Oracle -> PostgreSQL 이관할 때만 Y (modules.lock 에 있을 때만 물음)
+    pgmonhub 포함        Y 권장
+    pgmover 포함        기본 N. Oracle -> PostgreSQL 이관할 때만 Y (modules.lock 에 있을 때만 물음)
       Oracle 파일     기본 N. oracle_fdw + Instant Client. Y 면 Oracle 라이선스 동의를 다시 물음
                       소스가 19c 이상이면 23, 11.2 ~ 18c 면 19
                       넣은 번들을 외부에 전달하려면 Oracle 재배포 조건을 먼저 확인
     의존 rpm 다운로드 Y  (CRB/PowerTools 자동 활성화, sudo 필요)
-    pgtune / pgBackRest    항상 포함
+    pgplanwise / pgBackRest    항상 포함
 
   자동으로 정하는 것
     빌드 기능    받은 PG 소스의 configure 를 읽어 지원하는 옵션만 켬
@@ -184,33 +185,33 @@
     rpm          manifest.json + 기능별 -devel, 의존성까지. 빠진 rpm 은 하나씩 재시도
                  gcc / make / bison / flex 를 끝내 못 받으면 여기서 중단
 
-    도구 의존성  pgmon / pgtune / pgmig 의 manifest.json 을 읽어 필요한 rpm, extension 을 같이 받음
+    도구 의존성  pgmonhub / pgplanwise / pgmover 의 manifest.json 을 읽어 필요한 rpm, extension 을 같이 받음
                  고른 PG 버전을 지원하지 않는 도구는 알리고 번들에서 제외
 
-    pgmon / pgtune / pgmig  modules.lock 에 고정한 버전의 GitHub 릴리스 + sha256 확인
+    pgmonhub / pgplanwise / pgmover  modules.lock 에 고정한 버전의 GitHub 릴리스 + sha256 확인
                  받기 실패 / sha256 불일치면 번들을 만들지 않고 중단
 
-  pgmon / pgtune / pgmig 버전 바꾸기
+  pgmonhub / pgplanwise / pgmover 버전 바꾸기
     자동: 새 릴리스가 나오면 GitHub 의 update-modules 워크플로가 modules.lock 을 바꾸는 PR 을 만듦 -> 확인 후 머지
           (처음 한 번 Settings > Actions > General > "Allow GitHub Actions to create and approve pull requests" 켜기)
     직접: $ bash scripts/update_modules_lock.sh      최신 릴리스로 수정 (sha256 까지 확인)
     특정 버전으로 고정하려면
     1) 릴리스의 .sha256 값 확인
-       $ curl -sL https://github.com/naturalTuna/pgmon/releases/download/vX.Y.Z/pgmon-X.Y.Z.tar.gz.sha256
+       $ curl -sL https://github.com/naturalTuna/pgmonhub/releases/download/vX.Y.Z/pgmonhub-X.Y.Z.tar.gz.sha256
     2) modules.lock 의 버전과 sha256 을 같이 수정
     GitHub 릴리스를 못 받는 서버면 따로 받아 푼 폴더를 지정 (sha256 은 직접 확인)
-       $ PGMON_SRC=/경로/pgmon-X.Y.Z PGTUNE_SRC=/경로/pgtune-X.Y.Z bash pg_download.sh
+       $ PGMONHUB_SRC=/경로/pgmonhub-X.Y.Z PGPLANWISE_SRC=/경로/pgplanwise-X.Y.Z bash pg_download.sh
 
   --verify (선택)
     다운로드 서버에 빌드 환경을 설치하고 PG + extension + pgBackRest 시험 빌드
     extension 빌드가 실패하면 이전 태그로 자동 후퇴, 결과는 VERIFY_REPORT.txt
 
-  pgmig 사용 (넣은 경우, PG 설치 후 PG 서버에서. HA 는 모든 DB 노드에서 build.sh)
-    $ bash tools/pgmig_fdw/build.sh --pg-config <PG설치경로>/bin/pg_config
-    이후 순서는 tools/pgmig/README.txt (1.2.0 부터는 tools/pgmig/docs/guide.txt 도)
+  pgmover 사용 (넣은 경우, PG 설치 후 PG 서버에서. HA 는 모든 DB 노드에서 build.sh)
+    $ bash tools/pgmover_fdw/build.sh --pg-config <PG설치경로>/bin/pg_config
+    이후 순서는 tools/pgmover/README.txt, tools/pgmover/docs/guide.txt
 
   결과 확인
-    postgresql/BUILD_LOCK.txt          받은 구성 기록 (PG, 기능, extension 태그, pgBackRest, pgmon, pgtune)
+    postgresql/BUILD_LOCK.txt          받은 구성 기록 (PG, 기능, extension 태그, pgBackRest, pgmonhub, pgplanwise)
     postgresql/PKG/                    rpm 들  ->  ls postgresql/PKG | wc -l  (수백 개가 정상)
     postgresql/installer/              PG 소스, extensions/, pgbackrest/, (ha) etcd, patroni_pkgs
     postgresql/VERIFY_REPORT.txt       (--verify 시)
@@ -328,7 +329,7 @@
     - archive_mode / archive_command 는 patroni.yml DCS 파라미터에 들어가 첫 기동부터 동작
     - shared_buffers 같은 재시작 항목은 patronictl restart 후 반영
       (postgresql.conf 는 Patroni 관리, 튜닝값은 postgresql.base.conf)
-    - etcd 서버에 이미 single PostgreSQL (pgmon 저장소 DB) 이 같은 엔진 경로에
+    - etcd 서버에 이미 single PostgreSQL (pgmonhub 저장소 DB) 이 같은 엔진 경로에
       있으면, PHASE 2 전에 /postgres -> /postgres.ha_keep_<시각> 로 옮겨두고
       (실행 중이면 중지) PHASE 6 에서 되돌린 뒤 다시 기동한다. 실패해도 되돌림.
     - 자동 failback 은 없음. 원래 노드로 돌리려면 switchover
@@ -337,9 +338,9 @@
 
   노드 추가 / DR : 설치 후 etcd 서버에서  bash add_node.sh   (운영가이드 5-4)
 
-  pgmon 저장소 DB : HA 설치 후 etcd 서버에서 single 로 한 번 더 설치
+  pgmonhub 저장소 DB : HA 설치 후 etcd 서버에서 single 로 한 번 더 설치
                     $ bash postgresql_install.sh  ->  1) single
-                    $ bash monitoring/pgmon/pgmon.sh
+                    $ bash monitoring/pgmonhub/pgmonhub.sh
 
 
 ================================================================================
@@ -420,9 +421,10 @@
   (앱 서버에서)
    [ ] psql -h <VIP> -c "select pg_is_in_recovery();"  -> f
 
-  [pgmon]
-   [ ] bash monitoring/pgmon/pgmon_ctl.sh cron-install   (재부팅 자동 시작)
-   [ ] bash monitoring/pgmon/pgmon_check.sh              -> 리포트 FAIL 없음
+  [pgmonhub]
+   [ ] bash monitoring/pgmonhub/pgmonhub_ctl.sh cron-install   (재부팅 자동 시작)
+   [ ] 웹 화면을 쓰면: pgmonhub_ctl.sh server-setup, server-start 후 https://<서버>:8443  (방화벽 8443/tcp)
+   [ ] bash monitoring/pgmonhub/pgmonhub_check.sh              -> 리포트 FAIL 없음
 
   [보안 - 설치가 해 주는 것]
      - pg_hba 는 전부 scram-sha-256 (trust 없음). 로컬 소켓 / 127.0.0.1 도 비밀번호 필요
@@ -439,8 +441,8 @@
   [보안 - 운영 전 확인]
    [ ] cat ~/.pgpass (0600) 의 패스워드를 별도 보관 (자동 생성했으면 여기에만 있음)
    [ ] 방화벽: 5432(앱/노드), 8008(노드/etcd 서버만), 2379/2380(etcd 노드끼리만)
-   [ ] pgmon 저장소 role: 지금 설치본은 기본 비밀번호 없음 (pgmon_writer 비밀번호는 최초 실행 때 입력)
-       2026-11 이전 설치본은 비밀번호 = role 이름일 수 있음 -> 확인 / 변경 (pgmon 가이드 9장 ②)
+   [ ] pgmonhub 저장소 role: 지금 설치본은 기본 비밀번호 없음 (pgmon_writer 비밀번호는 최초 실행 때 입력)
+       2026-11 이전 설치본은 비밀번호 = role 이름일 수 있음 -> 확인 / 변경 (pgmonhub 가이드 9장 ②)
 
 
 ================================================================================
@@ -485,14 +487,14 @@
                    기대: Primary 스스로 demote + VIP 제거, Standby 승격 + VIP 추가
     전체 재부팅    세 서버 순서 상관없이 재부팅
                    기대: etcd -> Patroni 자동 기동, Leader 1개로 수렴, VIP 1개
-                   확인: patronictl list, vip_watch --once, pgmon_ctl.sh status
+                   확인: patronictl list, vip_watch --once, pgmonhub_ctl.sh status
     부하 중 전환   pgbench 로 부하를 건 채 switchover / failover
                    pgbench -h <VIP> -i -s 10 postgres
                    pgbench -h <VIP> -c 8 -T 300 postgres
 
- 10-3. pgmon 점검
-    $ bash monitoring/pgmon/pgmon_check.sh                C1~C6
-    $ bash monitoring/pgmon/pgmon_check.sh --alert-test   C7 Alert 시험 포함
+ 10-3. pgmonhub 점검
+    $ bash monitoring/pgmonhub/pgmonhub_check.sh                C1~C6
+    $ bash monitoring/pgmonhub/pgmonhub_check.sh --alert-test   C7 Alert 시험 포함
 
 
 ================================================================================
@@ -532,9 +534,7 @@
   pgBackRest check 실패 (HA)          DB 노드 -> etcd 서버 SSH:
                                         ssh <DB노드> "ssh -o BatchMode=yes <etcd> true"
                                       DB 노드 /postgres/app/etc/backup/pgbackrest/log/
-  pgtune 이 SyntaxError 로 안 됨       EL8 의 기본 python3 는 3.6 이라 실행되지 않음 (3.7 이상 필요)
-                                      dnf install python39 후 python3.9 로 실행 (번들에는 들어 있지 않음)
-                                      pgmon 에서 부를 때: PGTUNE_CMD="python3.9 <경로>/pgtune.py"
+  pgmonhub 에서 pgplanwise 를 못 찾음  PGPLANWISE_CMD="python3 <경로>/pgplanwise.py" 로 지정
   설치 로그                           /pgdata/log/pg_install.log
                                       HA 는 /pgdata/log/ha_setup.log 도
 
@@ -570,7 +570,7 @@
       - rm -rf 는 절대경로 + 깊이 2 이상 + 시스템 / 홈 경로가 아닐 때만
       - 최상위 디렉토리(/postgres /pgdata /pgbackup, 마운트 지점), rpm / pip 패키지,
         실행 계정, /etc/sudoers.d 는 지우지 않음
-      - etcd 서버에 single PostgreSQL(pgmon 저장소 등)이 같이 있으면 그 엔진은 유지
+      - etcd 서버에 single PostgreSQL(pgmonhub 저장소 등)이 같이 있으면 그 엔진은 유지
       - ~/.bashrc / ~/.bash_profile 은 .postgresrc 로드 블록만 지우고 .pg_uninstall.bak 백업
     etcd 서버가 이미 없을 때: 각 DB 노드에서  bash uninstall.sh --node-only [--execute]
     남은 것 확인 (조회)

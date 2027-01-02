@@ -1,6 +1,6 @@
 #!/bin/bash
 # SPDX-License-Identifier: MIT
-# Copyright (c) 2026 naturalTuna — https://github.com/naturalTuna/pg_project
+# Copyright (c) 2026 naturalTuna — https://github.com/naturalTuna/pgboxed
 # ============================================================
 #  lib/patroni_common.sh  —  Patroni 원격 설치 (postgresql_install.sh / add_node.sh 공용)
 #  필요 변수: SSH_OPTS, SCP_OPTS, PATRONI_PKGS, HA_LOG
@@ -148,35 +148,44 @@ tar -zxf "${RT}/patroni_pkgs.tar.gz" -C "${TMP}"
 # ydiff 소스 tarball 제거 (빌드 불가)
 rm -f "${TMP}"/patroni_pkgs/ydiff-*.tar.gz
 
-# sudo pip3 시스템 전역 설치
+# EL8 의 pip 9 는 번들의 휠을 설치하지 못하므로, 같이 넣어 둔 pip 휠로 실행 (시스템 pip 는 바꾸지 않음)
+PIP=(pip3)
+PIP_WHL=$(ls "${TMP}"/patroni_pkgs/pip-*.whl 2>/dev/null | head -1 || true)
+if [[ -n "${PIP_WHL}" ]] && (( $(pip3 --version | sed -E 's/^pip ([0-9]+).*/\1/') < 20 )); then PIP=(python3 "${PIP_WHL}/pip"); fi
+
+# 시스템 전역 설치. [etcd3] 를 붙여야 python-etcd 가 같이 설치된다 (없으면 Patroni 가 etcd 에 붙지 못함)
 # 1차: 일반 설치
-sudo pip3 install --no-index --find-links="${TMP}/patroni_pkgs" \
-patroni psycopg2-binary 2>"${RT}/patroni_install.err" && INST_OK=1 || INST_OK=0
+sudo "${PIP[@]}" install --no-index --find-links="${TMP}/patroni_pkgs" \
+"patroni[etcd3]" psycopg2-binary 2>"${RT}/patroni_install.err" && INST_OK=1 || INST_OK=0
 
 # 2차: --no-deps + 개별 deps
 if [[ ${INST_OK} -eq 0 ]]; then
 echo "[WARN] 1차 설치 실패. --no-deps 방식으로 재시도합니다..."
-sudo pip3 install --no-index --find-links="${TMP}/patroni_pkgs" \
+sudo "${PIP[@]}" install --no-index --find-links="${TMP}/patroni_pkgs" \
     --no-deps patroni psycopg2-binary
 for _pkg in python-etcd urllib3 pyyaml click prettytable psutil python-dateutil py-consul; do
-    sudo pip3 install --no-index --find-links="${TMP}/patroni_pkgs" \
+    sudo "${PIP[@]}" install --no-index --find-links="${TMP}/patroni_pkgs" \
         --no-deps "${_pkg}" 2>/dev/null || true
 done
 fi
 
-# Patroni 4.x 런타임 의존성 (etcd3gw, dnspython, wcwidth)
+# 2차로 설치했을 때 빠질 수 있는 것 (etcd3gw, dnspython, wcwidth)
 # ydiff 는 Patroni 요구 범위를 벗어난 버전(1.5)일 수 있어 --no-deps 로 따로 설치
-sudo pip3 install --no-index --find-links="${TMP}/patroni_pkgs" --no-deps ydiff 2>/dev/null || true
+sudo "${PIP[@]}" install --no-index --find-links="${TMP}/patroni_pkgs" --no-deps ydiff 2>/dev/null || true
 for _pkg in cdiff etcd3gw dnspython wcwidth; do
-sudo pip3 install --no-index --find-links="${TMP}/patroni_pkgs" \
+sudo "${PIP[@]}" install --no-index --find-links="${TMP}/patroni_pkgs" \
     "${_pkg}" 2>/dev/null \
-|| sudo pip3 install --no-index --find-links="${TMP}/patroni_pkgs" \
+|| sudo "${PIP[@]}" install --no-index --find-links="${TMP}/patroni_pkgs" \
     --no-deps "${_pkg}" 2>/dev/null || true
 done
 
 # 설치 검증 (patronictl 은 ydiff 가 없으면 import 단계에서 죽음)
 if ! python3 -c "import ydiff" 2>/dev/null && ! python3 -c "import cdiff" 2>/dev/null; then
     echo "[ERROR] ydiff 가 설치되지 않았습니다 (patronictl 실행 불가). patroni_pkgs 에 ydiff-*.whl 필요"
+    exit 1
+fi
+if ! python3 -c "import psycopg2, patroni.dcs.etcd3"; then
+    echo "[ERROR] Patroni 가 etcd / PostgreSQL 에 붙는 데 필요한 모듈이 없습니다 (위 오류의 모듈을 patroni_pkgs 에서 확인)"
     exit 1
 fi
 if ! command -v patroni &>/dev/null; then

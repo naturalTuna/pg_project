@@ -1,12 +1,12 @@
 #!/bin/bash
 # SPDX-License-Identifier: MIT
-# Copyright (c) 2026 naturalTuna — https://github.com/naturalTuna/pg_project
+# Copyright (c) 2026 naturalTuna — https://github.com/naturalTuna/pgboxed
 # =============================================================
-# 외부 모듈(pgmon, pgtune, pgmig) 받기 / 검증 / 번들에 넣기  [naturalTuna]
+# 외부 모듈(pgmonhub, pgplanwise, pgmover) 받기 / 검증 / 번들에 넣기  [naturalTuna]
 #   pg_download.sh 가 source 해서 사용 (info / warn / error / fn_sha256 / LOCK 은 pg_download.sh 것)
 #
 #   버전 결정 순서
-#     1) 환경변수 PGMON_SRC / PGTUNE_SRC / PGMIG_SRC : 받지 않고 그 로컬 폴더를 사용 (개발용, sha256 확인 안 함)
+#     1) 환경변수 PGMONHUB_SRC / PGPLANWISE_SRC / PGMOVER_SRC : 받지 않고 그 로컬 폴더를 사용 (개발용, sha256 확인 안 함)
 #     2) --lock BUILD_LOCK.txt 에 기록된 버전과 sha256
 #     3) modules.lock 에 고정된 버전과 sha256
 #   받기 실패 / sha256 불일치 / 내용물 이상이면 번들 생성을 중단한다 (건너뛰지 않음).
@@ -16,7 +16,16 @@
 # =============================================================
 MODULES_LOCK="${SCRIPT_DIR}/modules.lock"
 MODULES_TMP=""
-MODULE_NAMES=(pgmon pgtune pgmig)      # 새 모듈은 여기와 modules.lock 에 추가
+MODULE_NAMES=(pgmonhub pgplanwise pgmover)      # 새 모듈은 여기와 modules.lock 에 추가
+# 2027-01 에 이름이 바뀐 도구. 옛 환경변수(PGMON_SRC 등)도 받는다
+PGMONHUB_SRC="${PGMONHUB_SRC:-${PGMON_SRC:-}}"; PGPLANWISE_SRC="${PGPLANWISE_SRC:-${PGTUNE_SRC:-}}"; PGMOVER_SRC="${PGMOVER_SRC:-${PGMIG_SRC:-}}"
+
+# 옛 이름으로 기록된 BUILD_LOCK 인지. 옛 번들을 똑같이 만들려면 그때의 레포가 필요하므로 알리기만 함
+fn_module_old_lock() {
+    local o; for o in PGMON PGTUNE PGMIG; do
+        [[ -z "${LOCK[$o]:-}" ]] || { warn "BUILD_LOCK 에 옛 이름의 도구(${o,,} ${LOCK[$o]})가 있습니다. 새 이름의 도구를 modules.lock 버전으로 받습니다 (PG / extension 은 기록대로)."; return 0; }
+    done
+}
 declare -A MODULE_DIR=() MODULE_VER=() MODULE_SHA=()
 
 fn_module_download() {   # $1=URL $2=저장 경로
@@ -111,20 +120,20 @@ fn_module_prepare() {    # $1=이름(MODULE_NAMES) $2=있어야 하는 파일(�
 }
 
 # 준비한 모듈을 번들로 복사. 실행에 필요 없는 파일은 빼서 번들 구조를 분리 전과 같게 유지
-#   로컬 소스(PGMON_SRC 등)는 작업 폴더이므로 .git / 접속 비밀번호 / 로그도 여기서 걸러진다
+#   로컬 소스(PGMONHUB_SRC 등)는 작업 폴더이므로 .git / 접속 비밀번호 / 로그도 여기서 걸러진다
 fn_module_install() {    # $1=이름 $2=번들 안 경로
     local name="$1" dest="$2"
     local -a ex=(.git .github .gitignore .gitattributes LICENSE CHANGELOG.md scripts dist)
     case "${name}" in
-        pgmon)  ex+=(README.md docs manifest.json) ;;
-        pgtune) ex+=(setup.py tests bench build manifest.json) ;;   # README.md 는 번들 안 사용 설명서로 남김
-        pgmig)  ex+=(test bench manifest.json) ;;                   # README.txt / CHANGELOG.txt 는 남김
+        pgmonhub)   ex+=(README.md docs tests) ;;                   # manifest.json 은 upgrade 가 버전 기록에 씀
+        pgplanwise) ex+=(setup.py tests bench build manifest.json) ;;   # README.md 는 번들 안 사용 설명서로 남김
+        pgmover)  ex+=(test bench manifest.json) ;;                   # README.txt / CHANGELOG.txt 는 남김
     esac
-    local -a opt=(--exclude=__pycache__ --exclude=pgtune_log '--exclude=*.egg-info') ; local e
+    local -a opt=(--exclude=__pycache__ --exclude=pgplanwise_log --exclude=pgtune_log --exclude=pgmover_log '--exclude=*.egg-info') ; local e
     for e in "${ex[@]}"; do opt+=("--exclude=./${e}"); done
     rm -rf "${dest}"; mkdir -p "${dest}"
     ( cd "${MODULE_DIR[$name]}" && tar "${opt[@]}" -cf - . ) | tar -xf - -C "${dest}" --no-same-owner
-    # 접속 정보(pgmon.conf) / 로그 / pid 는 패키지에서 제외
+    # 접속 정보(pgmonhub.conf) / 로그 / pid 는 패키지에서 제외
     if [[ -d "${dest}/conf" ]]; then find "${dest}/conf" -mindepth 1 ! -name '*.sample' ! -name '*.example' -delete; fi
 }
 
@@ -138,10 +147,10 @@ fn_module_lock_lines() {
     done
 }
 
-# pgmig 용 oracle_fdw + Oracle Instant Client 받기 (fdw/download.sh 가 라이선스 동의를 직접 물음)  [naturalTuna]
+# pgmover 용 oracle_fdw + Oracle Instant Client 받기 (fdw/download.sh 가 라이선스 동의를 직접 물음)  [naturalTuna]
 #   동의를 대신하지 않는다: --accept-oracle-license 를 넘기지 않음
-fn_pgmig_fdw_download() {   # $1=Instant Client 메이저(23|19)
+fn_pgmover_fdw_download() {   # $1=Instant Client 메이저(23|19)
     fn_modules_tmp
-    bash "${MODULE_DIR[pgmig]}/fdw/download.sh" --client "$1" --out "${MODULES_TMP}/pgmig_fdw" \
+    bash "${MODULE_DIR[pgmover]}/fdw/download.sh" --client "$1" --out "${MODULES_TMP}/pgmover_fdw" \
         || error "oracle_fdw / Instant Client 를 받지 못했습니다 (동의하지 않았거나 다운로드 실패).\n     Oracle 파일 없이 만들려면 다시 실행해서 이 질문에 N 을 고르세요."
 }

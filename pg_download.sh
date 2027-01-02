@@ -1,15 +1,15 @@
 #!/bin/bash
 # SPDX-License-Identifier: MIT
-# Copyright (c) 2026 naturalTuna — https://github.com/naturalTuna/pg_project
+# Copyright (c) 2026 naturalTuna — https://github.com/naturalTuna/pgboxed
 
 # ============================================================
 #  PostgreSQL Download Script v3.0
 #  - 폐쇄망 설치를 위한 패키지 다운로드
 #  - single / HA(Patroni + etcd) 모드 지원
 #  - v3.0: 모듈 분리 구조
-#          pg_installer/, extensions/ 와 별도 레포 모듈(pgmon, pgtune, pgmig)을
+#          pg_installer/, extensions/ 와 별도 레포 모듈(pgmonhub, pgplanwise, pgmover)을
 #          하나의 postgresql/ 디렉토리로 패키징
-#  - pgmon / pgtune / pgmig 는 modules.lock 에 고정한 릴리스를 받아 sha256 확인 후 사용 (modules.sh)
+#  - pgmonhub / pgplanwise / pgmover 는 modules.lock 에 고정한 릴리스를 받아 sha256 확인 후 사용 (modules.sh)
 # ============================================================
 
 set -e
@@ -120,11 +120,11 @@ while [[ $# -gt 0 ]]; do
             echo "사용법: bash $0 [--verify] [--lock BUILD_LOCK.txt]"
             echo "  --verify     다운로드한 구성으로 이 서버에서 시험 빌드 (PG + extension)"
             echo "               → 폐쇄망에서 빌드 가능한지 미리 확인. 이 서버에 -devel 패키지를 설치함"
-            echo "  --lock FILE  이전에 만든 BUILD_LOCK.txt 와 같은 PG 버전 / 기능 / extension 태그 / 도구(pgmon·pgtune·pgmig) 버전으로 받기"
+            echo "  --lock FILE  이전에 만든 BUILD_LOCK.txt 와 같은 PG 버전 / 기능 / extension 태그 / 도구(pgmonhub·pgplanwise·pgmover) 버전으로 받기"
             echo "환경변수 (개발용)"
-            echo "  PGMON_SRC=/경로   pgmon 릴리스를 받지 않고 로컬 폴더 사용"
-            echo "  PGTUNE_SRC=/경로  pgtune 릴리스를 받지 않고 로컬 폴더 사용"
-            echo "  PGMIG_SRC=/경로   pgmig 릴리스를 받지 않고 로컬 폴더 사용"
+            echo "  PGMONHUB_SRC=/경로   pgmonhub 릴리스를 받지 않고 로컬 폴더 사용"
+            echo "  PGPLANWISE_SRC=/경로  pgplanwise 릴리스를 받지 않고 로컬 폴더 사용"
+            echo "  PGMOVER_SRC=/경로   pgmover 릴리스를 받지 않고 로컬 폴더 사용"
             exit 0 ;;
         *) echo "알 수 없는 옵션: $1  (도움말: -h)"; exit 1 ;;
     esac
@@ -139,7 +139,7 @@ if [[ -n "${LOCK_FILE}" ]]; then
     [[ -n "${LOCK[PG_VERSION]:-}" ]] || error "lock 파일에 PG_VERSION 이 없습니다: ${LOCK_FILE}"
 fi
 
-# 외부 모듈(pgmon / pgtune / pgmig) 받기 — 버전과 sha256 은 modules.lock 에 고정
+# 외부 모듈(pgmonhub / pgplanwise / pgmover) 받기 — 버전과 sha256 은 modules.lock 에 고정
 # shellcheck source=modules.sh
 source "${SCRIPT_DIR}/modules.sh"
 
@@ -334,27 +334,28 @@ read -rp "  설치 모드를 선택하세요 [single/ha] (기본: single): " INS
 INSTALL_MODE="${INSTALL_MODE:-single}"
 [[ "${INSTALL_MODE}" =~ ^(single|ha)$ ]] || error "single 또는 ha 를 입력하세요."
 
-# ── pgmon 포함 여부 ───────────────────────────────────────────
+# ── pgmonhub 포함 여부 ───────────────────────────────────────────
 echo ""
-read -rp "  pgmon 모니터링 툴도 함께 패키징 하시겠습니까? [Y/n]: " DOWNLOAD_MON
+read -rp "  pgmonhub 모니터링 툴도 함께 패키징 하시겠습니까? [Y/n]: " DOWNLOAD_MON
 DOWNLOAD_MON="${DOWNLOAD_MON:-y}"
 
-# ── pgmig 포함 여부 (기본 안 받음) ────────────────────────────
+# ── pgmover 포함 여부 (기본 안 받음) ────────────────────────────
 #   modules.lock 에 없으면(릴리스 전) 묻지 않는다. --lock 에 기록돼 있으면 기본값 Y
 DOWNLOAD_MIG=n
-if fn_module_available pgmig; then
-    _d=n; _p="y/N"; [[ -z "${LOCK[PGMIG]:-}" ]] || { _d=y; _p="Y/n"; }
+if fn_module_available pgmover; then
+    _d=n; _p="y/N"; [[ -z "${LOCK[PGMOVER]:-}" ]] || { _d=y; _p="Y/n"; }
     echo ""
-    read -rp "  pgmig (Oracle → PostgreSQL 이관 툴)도 함께 패키징 하시겠습니까? [${_p}]: " DOWNLOAD_MIG || true
+    read -rp "  pgmover (Oracle → PostgreSQL 이관 툴)도 함께 패키징 하시겠습니까? [${_p}]: " DOWNLOAD_MIG || true
     DOWNLOAD_MIG="${DOWNLOAD_MIG:-${_d}}"
 fi
 
 # ── 외부 모듈 준비 (실패하면 여기서 중단 — 뒤의 긴 다운로드 전에 확인) ──
-#   pgtune 은 항상 패키징 (python3 표준 라이브러리 + psql 만 사용, 추가 설치 없음)
+#   pgplanwise 는 항상 패키징 (python3 표준 라이브러리 + psql 만 사용, 추가 설치 없음)
 echo ""
-if [[ "${DOWNLOAD_MON,,}" =~ ^(y|yes)$ ]]; then fn_module_prepare pgmon pgmon.sh; fi
-fn_module_prepare pgtune pgtune.py
-if [[ "${DOWNLOAD_MIG,,}" =~ ^(y|yes)$ ]]; then fn_module_prepare pgmig pgmig.sh; fi
+fn_module_old_lock
+if [[ "${DOWNLOAD_MON,,}" =~ ^(y|yes)$ ]]; then fn_module_prepare pgmonhub pgmonhub.sh; fi
+fn_module_prepare pgplanwise pgplanwise.py
+if [[ "${DOWNLOAD_MIG,,}" =~ ^(y|yes)$ ]]; then fn_module_prepare pgmover pgmover.sh; fi
 
 # ── 모듈별 지원 PG 범위 확인 + 필요한 extension 수집 (각 모듈의 manifest.json) ──
 MODULES_SKIPPED=()
@@ -366,27 +367,27 @@ for _m in "${MODULE_NAMES[@]}"; do
         [[ -z "$_e" ]] || EXT_NEED["$_e"]="${EXT_NEED[$_e]:-}${EXT_NEED[$_e]:+, }$_m"
     done < <(fn_manifest_exts "${MODULE_DIR[$_m]}/manifest.json")
 done
-[[ -n "${MODULE_DIR[pgmon]:-}" ]] || DOWNLOAD_MON=n
+[[ -n "${MODULE_DIR[pgmonhub]:-}" ]] || DOWNLOAD_MON=n
 if [[ ${#MODULES_SKIPPED[@]} -gt 0 ]]; then
     warn "PostgreSQL ${PG_MAJOR} 에서 빠지는 도구: ${MODULES_SKIPPED[*]}"
     fn_confirm_unsupported
 fi
 
-# ── pgmig: oracle_fdw + Oracle Instant Client (기본 안 받음, 라이선스 동의는 download.sh 가 물음) ──
-PGMIG_CLIENT=""
-if [[ -n "${MODULE_DIR[pgmig]:-}" ]]; then
+# ── pgmover: oracle_fdw + Oracle Instant Client (기본 안 받음, 라이선스 동의는 download.sh 가 물음) ──
+PGMOVER_CLIENT=""
+if [[ -n "${MODULE_DIR[pgmover]:-}" ]]; then
     echo ""
-    echo "  pgmig 로 Oracle 에서 이관하려면 PG 서버에 oracle_fdw + Oracle Instant Client 가 필요합니다."
+    echo "  pgmover 로 Oracle 에서 이관하려면 PG 서버에 oracle_fdw + Oracle Instant Client 가 필요합니다."
     echo "  Instant Client 는 Oracle 라이선스에 동의해야 받을 수 있습니다 (Y 를 고르면 동의 여부를 다시 묻습니다)."
     read -rp "  지금 함께 받으시겠습니까? [y/N]: " _a || true
     if [[ "${_a,,}" =~ ^(y|yes)$ ]]; then
-        _c="${LOCK[PGMIG_ORACLE_CLIENT]:-23}"
-        read -rp "  소스 Oracle 버전: 19c 이상이면 23, 11.2 ~ 18c 면 19 [${_c}]: " PGMIG_CLIENT || true
-        PGMIG_CLIENT="${PGMIG_CLIENT:-${_c}}"
-        [[ "${PGMIG_CLIENT}" =~ ^(23|19)$ ]] || error "23 또는 19 를 입력하세요."
-        fn_pgmig_fdw_download "${PGMIG_CLIENT}"
+        _c="${LOCK[PGMOVER_ORACLE_CLIENT]:-23}"
+        read -rp "  소스 Oracle 버전: 19c 이상이면 23, 11.2 ~ 18c 면 19 [${_c}]: " PGMOVER_CLIENT || true
+        PGMOVER_CLIENT="${PGMOVER_CLIENT:-${_c}}"
+        [[ "${PGMOVER_CLIENT}" =~ ^(23|19)$ ]] || error "23 또는 19 를 입력하세요."
+        fn_pgmover_fdw_download "${PGMOVER_CLIENT}"
     else
-        info "Oracle 파일은 받지 않음 (나중에: bash tools/pgmig/fdw/download.sh)"
+        info "Oracle 파일은 받지 않음 (나중에: bash tools/pgmover/fdw/download.sh)"
     fi
 fi
 
@@ -397,19 +398,19 @@ echo -e "${BOLD}╠════════════════════�
 echo -e "${BOLD}║${NC}  PG 버전    : ${PG_VERSION}"
 echo -e "${BOLD}║${NC}  설치 모드  : ${INSTALL_MODE}"
 if [[ "${DOWNLOAD_MON,,}" =~ ^(y|yes)$ ]]; then
-echo -e "${BOLD}║${NC}  pgmon      : Y  (${MODULE_VER[pgmon]})"
+echo -e "${BOLD}║${NC}  pgmonhub   : Y  (${MODULE_VER[pgmonhub]})"
 else
-echo -e "${BOLD}║${NC}  pgmon      : N"
+echo -e "${BOLD}║${NC}  pgmonhub   : N"
 fi
-if [[ -n "${MODULE_DIR[pgtune]:-}" ]]; then
-echo -e "${BOLD}║${NC}  pgtune     : Y  (${MODULE_VER[pgtune]}, 규칙 기반 튜닝)"
+if [[ -n "${MODULE_DIR[pgplanwise]:-}" ]]; then
+echo -e "${BOLD}║${NC}  pgplanwise : Y  (${MODULE_VER[pgplanwise]}, 규칙 기반 튜닝)"
 else
-echo -e "${BOLD}║${NC}  pgtune     : N  (PG ${PG_MAJOR} 미지원)"
+echo -e "${BOLD}║${NC}  pgplanwise : N  (PG ${PG_MAJOR} 미지원)"
 fi
-if [[ -n "${MODULE_DIR[pgmig]:-}" ]]; then
-echo -e "${BOLD}║${NC}  pgmig      : Y  (${MODULE_VER[pgmig]}, Oracle 파일: ${PGMIG_CLIENT:-없음})"
+if [[ -n "${MODULE_DIR[pgmover]:-}" ]]; then
+echo -e "${BOLD}║${NC}  pgmover    : Y  (${MODULE_VER[pgmover]}, Oracle 파일: ${PGMOVER_CLIENT:-없음})"
 else
-echo -e "${BOLD}║${NC}  pgmig      : N"
+echo -e "${BOLD}║${NC}  pgmover    : N"
 fi
 echo -e "${BOLD}║${NC}  pgBackRest : Y  (설치 시 백업 방식 선택지 — 소스 + 빌드 rpm)"
 echo -e "${BOLD}║${NC}  시험 빌드  : $([[ ${VERIFY} == true ]] && echo 'Y (--verify)' || echo 'N')"
@@ -1056,8 +1057,17 @@ if [[ "${INSTALL_MODE}" == "ha" ]]; then
         mkdir -p "${PATRONI_TMP}"
         info "Patroni pip 패키지 다운로드 중..."
         sudo dnf install -y python3-pip >> "${PKG_LOG}" 2>&1 || true
+        # EL8 의 pip 9 는 요즘 휠(manylinux2014)을 몰라서 psycopg2 를 소스로 빌드하려다 실패한다.
+        #   → python 3.6 을 지원하는 마지막 pip 휠을 같이 넣고 그것으로 받음. 대상 서버 설치 때도 같은 휠을 씀 (patroni_common.sh)
+        PIP=(pip3); PIP_OPT=()
+        if (( $(pip3 --version | sed -E 's/^pip ([0-9]+).*/\1/') < 20 )); then
+            pip3 download --no-deps pip==21.3.1 --dest "${PATRONI_TMP}" >> "${PKG_LOG}" 2>&1 \
+                || error "pip 21.3.1 다운로드 실패. 로그: ${PKG_LOG}"
+            PIP=(python3 "${PATRONI_TMP}/pip-21.3.1-py3-none-any.whl/pip"); PIP_OPT=(--only-binary=psycopg2-binary)
+            info "오래된 pip ($(pip3 --version | awk '{print $2}')) → pip 21.3.1 사용 (번들에도 포함)"
+        fi
         # psycopg2-binary: Patroni 가 PostgreSQL 에 붙는 드라이버 (patroni[etcd3] 만으로는 안 받아짐)
-        pip3 download \
+        "${PIP[@]}" download "${PIP_OPT[@]}" \
             "patroni[etcd3]" psycopg2-binary \
             --dest "${PATRONI_TMP}" >> "${PKG_LOG}" 2>&1 \
             || error "Patroni pip 패키지 다운로드 실패. 로그: ${PKG_LOG}"
@@ -1069,7 +1079,7 @@ if [[ "${INSTALL_MODE}" == "ha" ]]; then
         pip3 install --user -q wheel setuptools >> "${PKG_LOG}" 2>&1 || true
         for _sd in "${PATRONI_TMP}"/*.tar.gz; do
             [[ -f "${_sd}" ]] || continue
-            if pip3 wheel --no-deps -w "${PATRONI_TMP}" "${_sd}" >> "${PKG_LOG}" 2>&1; then
+            if "${PIP[@]}" wheel --no-deps -w "${PATRONI_TMP}" "${_sd}" >> "${PKG_LOG}" 2>&1; then
                 rm -f "${_sd}"
             else
                 warn "휠 변환 실패: $(basename "${_sd}") (로그: ${PKG_LOG})"
@@ -1078,12 +1088,14 @@ if [[ "${INSTALL_MODE}" == "ha" ]]; then
         # 그래도 ydiff 휠이 없으면 PyPI 의 최신 ydiff 휠을 받는다
         #   (Patroni 가 요구하는 범위(<1.5) 밖일 수 있지만 patronictl 은 정상 동작함 — 실서버 확인)
         if ! ls "${PATRONI_TMP}"/ydiff-*.whl &>/dev/null; then
-            pip3 download --no-deps --only-binary=:all: ydiff --dest "${PATRONI_TMP}" >> "${PKG_LOG}" 2>&1 \
+            "${PIP[@]}" download --no-deps --only-binary=:all: ydiff --dest "${PATRONI_TMP}" >> "${PKG_LOG}" 2>&1 \
                 && rm -f "${PATRONI_TMP}"/ydiff-*.tar.gz \
                 && warn "ydiff 소스 빌드 실패 → 최신 ydiff 휠로 대체 (patronictl 동작에는 문제 없음)"
         fi
         ls "${PATRONI_TMP}"/ydiff-*.whl &>/dev/null \
             || error "ydiff 휠이 없습니다 (patronictl 실행에 필요). 로그: ${PKG_LOG}"
+        ls "${PATRONI_TMP}"/python_etcd-*.whl &>/dev/null \
+            || error "python-etcd 휠이 없습니다 (Patroni 가 etcd 에 붙는 데 필요). 로그: ${PKG_LOG}"
         info "Patroni 패키지 다운로드 완료 → ${PATRONI_TMP}/"
         tar -czf "${INSTALLER_DIR}/patroni_pkgs.tar.gz" \
             -C "${INSTALLER_DIR}" patroni_pkgs
@@ -1092,32 +1104,35 @@ if [[ "${INSTALL_MODE}" == "ha" ]]; then
 fi
 
 # ============================================================
-#  6. pgmon 모듈 복사
+#  6. pgmonhub 모듈 복사
 # ============================================================
-step "6. pgmon 패키징"
+step "6. pgmonhub 패키징"
 div
 
 case "${DOWNLOAD_MON,,}" in
     y|yes)
         MON_DIR="${WORK_DIR}/monitoring"
-        MON_PGMON_DIR="${MON_DIR}/pgmon"
+        MON_HUB_DIR="${MON_DIR}/pgmonhub"
 
-        info "pgmon ${MODULE_VER[pgmon]} 복사 중 → ${MON_PGMON_DIR}/"
-        fn_module_install pgmon "${MON_PGMON_DIR}"
+        info "pgmonhub ${MODULE_VER[pgmonhub]} 복사 중 → ${MON_HUB_DIR}/"
+        # 같은 폴더에 만들어 둔 옛 이름 번들이 섞이지 않게. 여기서 직접 실행해 쓰던 것(접속 설정이 있음)은 지우지 않음
+        if [[ -f "${MON_DIR}/pgmon/conf/pgmon.conf" ]]; then warn "쓰던 설정이 있어 그대로 둠: ${MON_DIR}/pgmon  (pgmonhub_ctl.sh upgrade --from 으로 옮긴 뒤 지우세요)"
+        else rm -rf "${MON_DIR}/pgmon"; fi
+        fn_module_install pgmonhub "${MON_HUB_DIR}"
 
-        chmod +x "${MON_PGMON_DIR}/pgmon.sh"             2>/dev/null || true
-        chmod +x "${MON_PGMON_DIR}/collector/collect.sh"  2>/dev/null || true
-        chmod +x "${MON_PGMON_DIR}/lib/"*.sh              2>/dev/null || true
+        chmod +x "${MON_HUB_DIR}/pgmonhub.sh"             2>/dev/null || true
+        chmod +x "${MON_HUB_DIR}/collector/collect.sh"  2>/dev/null || true
+        chmod +x "${MON_HUB_DIR}/lib/"*.sh              2>/dev/null || true
 
         cat > "${MON_DIR}/MONITORING_README.txt" << 'MONEOF'
 ================================================================
-  pgmon 모니터링 툴 설치 가이드 (오프라인)
+  pgmonhub 모니터링 툴 설치 가이드 (오프라인)
 ================================================================
 
 [ 디렉토리 구조 ]
   monitoring/
-  ├── pgmon/               ← pgmon 스크립트
-  │   ├── pgmon.sh
+  ├── pgmonhub/               ← pgmonhub 스크립트
+  │   ├── pgmonhub.sh
   │   ├── lib/
   │   ├── sql/init.sql
   │   └── collector/
@@ -1125,18 +1140,28 @@ case "${DOWNLOAD_MON,,}" in
 
 [ 실행 순서 ]
   1. 각 DB 서버에 postgresql_install.sh 실행
-  2. pgmon 저장소 DB 설치 (이 서버, single 모드)
+  2. pgmonhub 저장소 DB 설치 (이 서버, single 모드)
      bash postgresql_install.sh → single 선택
-  3. pgmon 실행
-     bash monitoring/pgmon/pgmon.sh
+  3. pgmonhub 실행 (저장소 초기화 + 대상 DB 등록)
+     bash monitoring/pgmonhub/pgmonhub.sh
+  4. 수집 상시 실행
+     bash monitoring/pgmonhub/pgmonhub_ctl.sh cron-install
+  5. 웹 화면 (선택)  https://<이 서버>:8443
+     bash monitoring/pgmonhub/pgmonhub_ctl.sh server-setup
+     bash monitoring/pgmonhub/pgmonhub_ctl.sh server-start
+
+[ 예전 번들의 monitoring/pgmon 을 쓰고 있었다면 ]
+  위 2 ~ 4 대신 (설정과 수집 데이터 유지, 저장소 DB 는 먼저 백업)
+     pg_dump -U postgres -Fc pgmon > pgmon_db.dump
+     bash monitoring/pgmonhub/pgmonhub_ctl.sh upgrade --from <옛 monitoring/pgmon 경로>
 
 ================================================================
 MONEOF
-        info "pgmon 패키징 완료 → ${MON_PGMON_DIR}/"
+        info "pgmonhub 패키징 완료 → ${MON_HUB_DIR}/"
         ;;
     n|no)
         rm -rf "${WORK_DIR}/monitoring"      # 같은 폴더에 예전에 만든 것이 남아 섞이지 않게
-        info "pgmon 패키징을 건너뜁니다."
+        info "pgmonhub 패키징을 건너뜁니다."
         ;;
 esac
 
@@ -1163,38 +1188,39 @@ if [[ -f "${MODULE_INSTALLER}/install.conf.sample" ]]; then
 fi
 
 # ============================================================
-#  8. pgtune 복사 (번들 안 경로는 pgmon 이 찾는 tools/pg_tune 그대로)
+#  8. pgplanwise 복사 (pgmonhub 는 ../../tools/pgplanwise 에서 찾음)
 # ============================================================
-step "8. pgtune 패키징"
+step "8. pgplanwise 패키징"
+rm -rf "${WORK_DIR}/tools/pg_tune" "${WORK_DIR}/tools/pgmig" "${WORK_DIR}/tools/pgmig_fdw"   # 옛 이름
 div
-if [[ -n "${MODULE_DIR[pgtune]:-}" ]]; then
-    fn_module_install pgtune "${WORK_DIR}/tools/pg_tune"
-    info "pgtune ${MODULE_VER[pgtune]} 복사 완료 → ${WORK_DIR}/tools/pg_tune/"
-    info "  pgmon Statement 화면 [t] 튜닝에서 자동으로 찾아 사용합니다."
+if [[ -n "${MODULE_DIR[pgplanwise]:-}" ]]; then
+    fn_module_install pgplanwise "${WORK_DIR}/tools/pgplanwise"
+    info "pgplanwise ${MODULE_VER[pgplanwise]} 복사 완료 → ${WORK_DIR}/tools/pgplanwise/"
+    info "  pgmonhub Statement 화면 [t] 튜닝에서 자동으로 찾아 사용합니다."
 else
-    rm -rf "${WORK_DIR}/tools/pg_tune"
-    info "pgtune 패키징을 건너뜁니다 (PG ${PG_MAJOR} 미지원)."
+    rm -rf "${WORK_DIR}/tools/pgplanwise"
+    info "pgplanwise 패키징을 건너뜁니다 (PG ${PG_MAJOR} 미지원)."
 fi
 
 # ============================================================
-#  8-B. pgmig 복사 (선택) — 설치 스크립트는 건드리지 않음. 이관할 때만 PG 서버에서 직접 실행
-#     tools/pgmig/       이관 툴
-#     tools/pgmig_fdw/   oracle_fdw 소스 + Instant Client + build.sh (받기로 한 경우만)
+#  8-B. pgmover 복사 (선택) — 설치 스크립트는 건드리지 않음. 이관할 때만 PG 서버에서 직접 실행
+#     tools/pgmover/       이관 툴
+#     tools/pgmover_fdw/   oracle_fdw 소스 + Instant Client + build.sh (받기로 한 경우만)
 # ============================================================
-rm -rf "${WORK_DIR}/tools/pgmig_fdw"
-if [[ -n "${MODULE_DIR[pgmig]:-}" ]]; then
-    step "8-B. pgmig 패키징"
+rm -rf "${WORK_DIR}/tools/pgmover_fdw"
+if [[ -n "${MODULE_DIR[pgmover]:-}" ]]; then
+    step "8-B. pgmover 패키징"
     div
-    fn_module_install pgmig "${WORK_DIR}/tools/pgmig"
-    info "pgmig ${MODULE_VER[pgmig]} 복사 완료 → ${WORK_DIR}/tools/pgmig/  (사용법: README.txt)"
-    if [[ -n "${PGMIG_CLIENT}" ]]; then
-        cp -r "${MODULES_TMP}/pgmig_fdw" "${WORK_DIR}/tools/pgmig_fdw"
-        info "oracle_fdw + Instant Client ${PGMIG_CLIENT} → ${WORK_DIR}/tools/pgmig_fdw/"
-        info "  PG 설치 후: bash tools/pgmig_fdw/build.sh --pg-config <PG설치경로>/bin/pg_config  (HA 는 모든 DB 노드에서)"
+    fn_module_install pgmover "${WORK_DIR}/tools/pgmover"
+    info "pgmover ${MODULE_VER[pgmover]} 복사 완료 → ${WORK_DIR}/tools/pgmover/  (사용법: README.txt)"
+    if [[ -n "${PGMOVER_CLIENT}" ]]; then
+        cp -r "${MODULES_TMP}/pgmover_fdw" "${WORK_DIR}/tools/pgmover_fdw"
+        info "oracle_fdw + Instant Client ${PGMOVER_CLIENT} → ${WORK_DIR}/tools/pgmover_fdw/"
+        info "  PG 설치 후: bash tools/pgmover_fdw/build.sh --pg-config <PG설치경로>/bin/pg_config  (HA 는 모든 DB 노드에서)"
         warn "Oracle Instant Client 가 들어 있는 번들입니다. 외부에 전달하기 전에 Oracle 재배포 조건을 확인하세요."
     fi
 else
-    rm -rf "${WORK_DIR}/tools/pgmig"
+    rm -rf "${WORK_DIR}/tools/pgmover"
 fi
 
 # ── PKG 의 rpm 이 받은 그대로 남아 있는지 확인 (사라진 채로 폐쇄망에 반입되는 것 방지) ──
@@ -1219,7 +1245,7 @@ LOCK_OUT="${WORK_DIR}/BUILD_LOCK.txt"
     [[ -n "${PGBR_REF}" ]] && echo "PGBACKREST=${PGBR_REF}"
     [[ -n "${PGB_REF}" ]] && echo "PGBOUNCER=${PGB_REF}"
     fn_module_lock_lines
-    [[ -z "${PGMIG_CLIENT}" ]] || echo "PGMIG_ORACLE_CLIENT=${PGMIG_CLIENT}"
+    [[ -z "${PGMOVER_CLIENT}" ]] || echo "PGMOVER_ORACLE_CLIENT=${PGMOVER_CLIENT}"
     echo "# ── sha256 (--lock 재다운로드 시 같은지 대조: 태그 이동 / 변조 감지) ──"
     for _f in "${EXT_SRC_DIR}"/*.tar.gz; do
         [[ -f "${_f}" ]] || continue
@@ -1240,7 +1266,7 @@ info "구성 기록 → ${LOCK_OUT}"
 # ── 패키지 전체 체크섬 (폐쇄망 반입 후 postgresql_install.sh 가 시작할 때 검증) ──
 #   설치 중 다시 만드는 묶음(PKG.tar.gz / patroni_pkgs.tar.gz)과 실행 산출물은 제외
 ( cd "${WORK_DIR}" && find . -type f ! -name SHA256SUMS ! -path './installer/PKG.tar.gz' \
-      ! -path './installer/patroni_pkgs.tar.gz' ! -name '*.log' ! -path './monitoring/pgmon/conf/*' \
+      ! -path './installer/patroni_pkgs.tar.gz' ! -name '*.log' ! -path './monitoring/pgmonhub/conf/*' ! -path './monitoring/pgmon/*' \
       -print0 | sort -z | xargs -0 sha256sum ) > "${WORK_DIR}/SHA256SUMS"
 info "패키지 체크섬 → ${WORK_DIR}/SHA256SUMS ($(wc -l < "${WORK_DIR}/SHA256SUMS")개 파일)"
 
@@ -1285,8 +1311,8 @@ if [[ "${_has_mon}" == true ]]; then
     else
         echo -e "${BOLD}║${NC}  └── monitoring/"
     fi
-    echo -e "${BOLD}║${NC}  │   ├── pgmon/"
-    echo -e "${BOLD}║${NC}  │   │   ├── pgmon.sh"
+    echo -e "${BOLD}║${NC}  │   ├── pgmonhub/"
+    echo -e "${BOLD}║${NC}  │   │   ├── pgmonhub.sh"
     echo -e "${BOLD}║${NC}  │   │   └── lib/  sql/  collector/"
     echo -e "${BOLD}║${NC}  │   └── MONITORING_README.txt"
 fi

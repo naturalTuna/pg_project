@@ -1,6 +1,6 @@
 #!/bin/bash
 # SPDX-License-Identifier: MIT
-# Copyright (c) 2026 naturalTuna — https://github.com/naturalTuna/pg_project
+# Copyright (c) 2026 naturalTuna — https://github.com/naturalTuna/pgboxed
 # ============================================================
 #  lib/ha.sh  —  HA 모드 설치 (etcd + Patroni, Primary / Standby 배포)
 #  postgresql_install.sh 가 source 해서 사용 (단독 실행 X)
@@ -14,7 +14,7 @@
     SCP_OPTS="-P ${HA_SSH_PORT} -o StrictHostKeyChecking=accept-new"
 
     # ── etcd 서버의 기존 single PostgreSQL 보호 ───────────────
-    #  pgmon 저장소 DB 를 etcd 서버에 single 로 설치해 둔 상태에서 HA 를 (재)설치하면
+    #  pgmonhub 저장소 DB 를 etcd 서버에 single 로 설치해 둔 상태에서 HA 를 (재)설치하면
     #  PHASE 2 빌드가 같은 엔진 경로를 덮어쓰고 PHASE 6 이 지워버린다.
     #  → 빌드 전에 엔진을 옮겨두고(실행 중이면 중지), 끝나면(실패해도) 되돌리고 다시 기동.
     HA_LOCAL_KEEP="" ; HA_LOCAL_DATA="" ; HA_LOCAL_RUNNING=false
@@ -296,7 +296,7 @@ RETCD
     # ──────────────────────────────────────────────────────────
     phase "PHASE 2  |  PostgreSQL 빌드  (etcd 서버 로컬)"
 
-    # etcd 서버에 single PostgreSQL (pgmon 저장소 등) 이 같은 엔진 경로에 있으면
+    # etcd 서버에 single PostgreSQL (pgmonhub 저장소 등) 이 같은 엔진 경로에 있으면
     # 빌드 동안 옮겨두고 PHASE 6 에서 되돌린다 (덮어쓰기 / 삭제 방지)
     fn_ha_local_pg_guard
 
@@ -755,27 +755,27 @@ SAPPLY_CONF
 
 
 # ============================================================
-#  pgmon 안내 (별도 배포 없음)
-#  monitoring/pgmon/ 이 원본 위치
+#  pgmonhub 안내 (별도 배포 없음)
+#  monitoring/pgmonhub/ 이 원본 위치
 #  사용자가 원하는 위치로 직접 cp 하여 사용
 # ============================================================
 _mon_dir="${SCRIPT_DIR}/monitoring"
-_pgmon_src="${_mon_dir}/pgmon"
+_pgmon_src="${_mon_dir}/pgmonhub"
 
 if [[ -d "${_mon_dir}" ]]; then
     echo ""
-    echo -e "  ${BOLD}┌─ pgmon 안내 ────────────────────────────────────────┐${NC}"
-    echo -e "  ${BOLD}│${NC}  pgmon 위치 : ${_pgmon_src}/"
+    echo -e "  ${BOLD}┌─ pgmonhub 안내 ────────────────────────────────────────┐${NC}"
+    echo -e "  ${BOLD}│${NC}  pgmonhub 위치 : ${_pgmon_src}/"
     echo -e "  ${BOLD}│${NC}"
     echo -e "  ${BOLD}│${NC}  다음 단계:"
     echo -e "  ${BOLD}│${NC}  1. 각 DB 서버에 postgresql_install.sh 실행"
     echo -e "  ${BOLD}│${NC}     (contrib extension 소스 빌드 시 자동 설치됨)"
-    echo -e "  ${BOLD}│${NC}  2. pgmon 저장소 DB 설치 (이 서버 single 모드)"
+    echo -e "  ${BOLD}│${NC}  2. pgmonhub 저장소 DB 설치 (이 서버 single 모드)"
     echo -e "  ${BOLD}│${NC}     → bash postgresql_install.sh (single 선택)"
-    echo -e "  ${BOLD}│${NC}  3. pgmon 실행"
-    echo -e "  ${BOLD}│${NC}     → bash ${_pgmon_src}/pgmon.sh"
+    echo -e "  ${BOLD}│${NC}  3. pgmonhub 실행"
+    echo -e "  ${BOLD}│${NC}     → bash ${_pgmon_src}/pgmonhub.sh"
     echo -e "  ${BOLD}│${NC}     (최초 실행 시 저장소 DB + 대상 DB 등록 + role 생성)"
     echo -e "  ${BOLD}└────────────────────────────────────────────────────┘${NC}"
 else
-    info "monitoring/ 디렉토리 없음 — pgmon 다운로드 시 Y 선택 필요"
+    info "monitoring/ 디렉토리 없음 — pgmonhub 다운로드 시 Y 선택 필요"
 fi

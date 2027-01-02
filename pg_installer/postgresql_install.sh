@@ -1,6 +1,6 @@
 #!/bin/bash
 # SPDX-License-Identifier: MIT
-# Copyright (c) 2026 naturalTuna — https://github.com/naturalTuna/pg_project
+# Copyright (c) 2026 naturalTuna — https://github.com/naturalTuna/pgboxed
 # ============================================================
 #  PostgreSQL Install Script v1.0
 #  - single 모드 : 로컬 서버에 PostgreSQL 설치
@@ -91,17 +91,19 @@ echo -e "${BOLD}║${NC}  Primary    : ${HA_PRIMARY_HOST}:${PG_PORT}"
 echo -e "${BOLD}║${NC}  Standby    : ${HA_STANDBY_HOST}:${PG_PORT}"
 echo -e "${BOLD}║${NC}  복제 유저  : ${REPL_USER_HA}"
 fi
-if [[ -d "${SCRIPT_DIR}/monitoring/pgmon" ]]; then
+if [[ -d "${SCRIPT_DIR}/monitoring/pgmonhub" ]]; then
 echo -e "${BOLD}╠══════════════════════════════════════════════╣${NC}"
-echo -e "${BOLD}║${NC}  pgmon 위치 : ${SCRIPT_DIR}/monitoring/pgmon/"
+echo -e "${BOLD}║${NC}  pgmonhub 위치 : ${SCRIPT_DIR}/monitoring/pgmonhub/"
 echo -e "${BOLD}║${NC}"
 echo -e "${BOLD}║${NC}  [ 모니터링 시작 전 체크리스트 ]"
 echo -e "${BOLD}║${NC}  1) 각 DB 서버에 postgresql_install.sh 실행"
 echo -e "${BOLD}║${NC}     (contrib extension 소스 빌드 시 자동 설치됨)"
-echo -e "${BOLD}║${NC}  2) pgmon 저장소 DB 설치 (이 서버, single 모드)"
+echo -e "${BOLD}║${NC}  2) pgmonhub 저장소 DB 설치 (이 서버, single 모드)"
 echo -e "${BOLD}║${NC}     bash postgresql_install.sh  →  single 선택"
-echo -e "${BOLD}║${NC}  3) pgmon 실행"
-echo -e "${BOLD}║${NC}     bash ${SCRIPT_DIR}/monitoring/pgmon/pgmon.sh"
+echo -e "${BOLD}║${NC}  3) pgmonhub 실행"
+echo -e "${BOLD}║${NC}     bash ${SCRIPT_DIR}/monitoring/pgmonhub/pgmonhub.sh"
+echo -e "${BOLD}║${NC}  4) 웹 화면 (선택)  https://<이 서버>:8443"
+echo -e "${BOLD}║${NC}     bash ${SCRIPT_DIR}/monitoring/pgmonhub/pgmonhub_ctl.sh server-setup"
 fi
 echo -e "${BOLD}╚══════════════════════════════════════════════╝${NC}"
 echo ""
