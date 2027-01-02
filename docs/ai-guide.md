@@ -1,4 +1,4 @@
-# pg_project AI 안내서
+# pgboxed AI 안내서
 
 > **사람에게**: 이 파일 하나를 ChatGPT, Claude, Gemini 등에 첨부하고 질문하세요. 설치 과정을 자세히 물으려면 `docs/설치가이드.txt`, 운영이나 장애를 물으려면 `docs/운영가이드.txt` 도 같이 첨부하세요.
 > 로그나 설정을 붙여 넣을 때는 **비밀번호, 서버 주소, 고객사 이름을 지우고** 넣으세요.
@@ -30,15 +30,15 @@
 | 자동 전환 | Primary 가 죽으면 ttl 30초 뒤 승격. 보통 30 ~ 40초. 자동 failback 은 없음 |
 | 백업 | basebackup 또는 pgbackrest. HA 의 pgBackRest 저장소는 etcd 서버 |
 | 실행 계정 | 일반 계정(예: postgres) + sudo NOPASSWD. root 로 실행하면 멈춤 (`pg_download.sh` 만 root 가능) |
-| 포함 도구 | pgmon(모니터링), pgtune(쿼리 튜닝), pgmig(Oracle 이관, 선택). 버전은 `modules.lock` |
+| 포함 도구 | pgmonhub(모니터링), pgplanwise(쿼리 튜닝), pgmover(Oracle 이관, 선택). 버전은 `modules.lock` |
 | 업그레이드 자동화 | 없음 |
-| 라이선스 | MIT, https://github.com/naturalTuna/pg_project |
+| 라이선스 | MIT, https://github.com/naturalTuna/pgboxed |
 
 기본 경로: 엔진 `/postgres/app`, 데이터 `/pgdata/data`, 로그 `/pgdata/log`, 아카이브 `/pgbackup/arc`, 백업 `/pgbackup/back`, pgBackRest `/pgbackup/pgbackrest`, Patroni 설정 `/postgres/app/etc/patroni/patroni.yml`.
 
 포트: 5432 DB, 2379 / 2380 etcd, 8008 Patroni REST, 6432 pgbouncer(켰을 때), 22 SSH.
 
-EL8 의 기본 `python3` 는 3.6 이라 pgtune 이 실행되지 않는다. `dnf install python39` 후 `python3.9` 로 실행한다 (번들에 들어 있지 않음).
+pgplanwise 는 EL8 / EL9 의 기본 `python3` (3.6 이상)로 실행된다. 추가로 설치할 것이 없다.
 
 실서버에서 검증하지 않은 것: pgBackRest 를 쓰는 HA, scram / REST 인증, VIP 중복 감지, 재부팅 알림, pgbouncer, HA 시점 복구. 로컬 테스트만 했다.
 
@@ -51,14 +51,15 @@ EL8 의 기본 `python3` 는 3.6 이라 pgtune 이 실행되지 않는다. `dnf 
 | `add_node.sh` | etcd 서버 | A) Standby 추가(3노드) B) DR 클러스터 |
 | `ha_test.sh [--only T3,T5] [--skip T2] [--with-watchdog] [--keep] [--no-restore]` | etcd 서버 | HA 동작 테스트와 리포트. `--with-watchdog` 은 노드가 실제로 재부팅됨 |
 | `uninstall.sh` | single: 그 서버 / HA: etcd 서버 | 옵션 없이 미리보기. `--execute`, `--purge-data`, `--purge-backup`, `--confirm=<클러스터이름>`, `--force`, `--node-only`, `--hosts "h1 h2"`, `-y` / `--yes`, `-c <파일>` |
-| `monitoring/pgmon/pgmon.sh` | 모니터링 서버 | 모니터링 화면 |
-| `tools/pg_tune/pgtune.py` | 아무 곳 | 쿼리 튜닝 |
+| `monitoring/pgmonhub/pgmonhub.sh` | 모니터링 서버 | 모니터링 화면 |
+| `monitoring/pgmonhub/pgmonhub_ctl.sh` | 모니터링 서버 | 수집 시작 / 중지, 웹 화면(`server-setup`, `server-start`, https 8443), 예전 pgmon 에서 올리기(`upgrade --from`) |
+| `tools/pgplanwise/pgplanwise.py` | 아무 곳 | 쿼리 튜닝 |
 
 ## 4. 설치 순서
 
 ```bash
 # 인터넷 서버
-git clone https://github.com/naturalTuna/pg_project.git && cd pg_project
+git clone https://github.com/naturalTuna/pgboxed.git && cd pgboxed
 bash pg_download.sh
 tar -czf postgresql.tar.gz postgresql/
 
@@ -133,5 +134,5 @@ HA 복구는 pause → 양쪽 patroni 정지 → 복구 → 기동 → resume �
 | VIP 로 접속이 안 됨 | `ip -o -4 addr show`, `/pgdata/log/vip.log`, `vip_watch.sh --once` |
 | 디스크가 참 | `pg_wal` 크기, 비활성 복제 슬롯, 아카이브 실패(`pg_stat_archiver`) |
 | 서버가 갑자기 재부팅 | watchdog. `~/pgha/node_watch.log` (etcd 서버) |
-| pgtune SyntaxError | EL8 의 Python 3.6. `python39` 설치 |
+| pgmonhub 에서 pgplanwise 를 못 찾음 | `PGPLANWISE_CMD="python3 <경로>/pgplanwise.py"` 로 지정 |
 | 설치 로그 | `/pgdata/log/pg_install.log`, HA 는 `ha_setup.log` 도 |

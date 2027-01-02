@@ -7,3 +7,5 @@ postgresql/
 # pg_tune 로그 / 파이썬 캐시
 pgtune_log/
 __pycache__/
+pgplanwise_log/
+pgmover_log/

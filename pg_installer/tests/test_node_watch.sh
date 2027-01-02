@@ -1,6 +1,6 @@
 #!/bin/bash
 # SPDX-License-Identifier: MIT
-# Copyright (c) 2026 naturalTuna — https://github.com/naturalTuna/pg_project
+# Copyright (c) 2026 naturalTuna — https://github.com/naturalTuna/pgboxed
 # shellcheck disable=SC2034  # lib/node_watch.sh 가 읽는 입력 변수를 테스트에서 채움
 # node_watch.sh (노드 재부팅 감지) 테스트 — ssh / curl 을 가짜로 바꿔 boot_id · 역할을 조작
 #   사용 (root 아닌 계정 권장): bash tests/test_node_watch.sh

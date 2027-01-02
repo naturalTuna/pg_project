@@ -1,6 +1,6 @@
 #!/bin/bash
 # SPDX-License-Identifier: MIT
-# Copyright (c) 2026 naturalTuna — https://github.com/naturalTuna/pg_project
+# Copyright (c) 2026 naturalTuna — https://github.com/naturalTuna/pgboxed
 # =============================================================
 # modules.lock 을 각 도구의 최신 GitHub 릴리스로 갱신  [naturalTuna]
 #   사용: bash scripts/update_modules_lock.sh        바뀐 내용을 출력하고 modules.lock 을 고침 (커밋은 안 함)

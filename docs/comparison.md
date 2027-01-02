@@ -6,7 +6,7 @@
 
 | 상황 | 맞는 도구 |
 |---|---|
-| 폐쇄망 EL8 / EL9 서버 1 ~ 3대에 표준 PostgreSQL 을 설치. 에이전트나 자동화 서버를 두기 어려움 | **pg_project** |
+| 폐쇄망 EL8 / EL9 서버 1 ~ 3대에 표준 PostgreSQL 을 설치. 에이전트나 자동화 서버를 두기 어려움 | **pgboxed** |
 | 여러 대를 코드로 관리하고 Grafana 까지 한 번에. 확장이 많이 필요 | Pigsty |
 | Ansible 로 여러 클러스터를 반복 배포, 메이저 업그레이드 자동화 | Autobase |
 | 제조사 기술 지원 계약이 필요 | EDB 등 상용 배포판 |
@@ -16,7 +16,7 @@
 
 O 있음 / △ 일부 / `-` 없거나 문서에서 확인하지 못함
 
-| | pg_project | [Pigsty](https://github.com/pgsty/pigsty) | [Autobase](https://github.com/autobase-tech/autobase) |
+| | pgboxed | [Pigsty](https://github.com/pgsty/pigsty) | [Autobase](https://github.com/autobase-tech/autobase) |
 |---|---|---|---|
 | 방식 | bash 스크립트 | Ansible | Ansible (웹 콘솔은 별도 라이선스) |
 | PostgreSQL 설치 | 소스 빌드 | 패키지 | 패키지 |
@@ -27,9 +27,9 @@ O 있음 / △ 일부 / `-` 없거나 문서에서 확인하지 못함
 | 접속 지점 | VIP (Patroni callback) | HAProxy, VIP | HAProxy 등 |
 | 백업 | pg_basebackup 또는 pgBackRest | pgBackRest | pgBackRest 또는 WAL-G |
 | 커넥션 풀러 | pgbouncer (기본 꺼짐) | pgbouncer | pgbouncer |
-| 모니터링 | pgmon (터미널) | Grafana 등 | △ |
-| 쿼리 튜닝 도구 | pgtune | - | - |
-| Oracle 이관 도구 | pgmig (선택) | - | - |
+| 모니터링 | pgmonhub (터미널 + 웹) | Grafana 등 | △ |
+| 쿼리 튜닝 도구 | pgplanwise | - | - |
+| Oracle 이관 도구 | pgmover (선택) | - | - |
 | HA 자동 테스트 | O (`ha_test.sh`) | - | - |
 | 메이저 업그레이드 자동화 | **없음** | - | O |
 | 확장 | hypopg, pg_hint_plan, pgvector + 목록에 추가 | 638개 | △ |
@@ -38,7 +38,7 @@ O 있음 / △ 일부 / `-` 없거나 문서에서 확인하지 못함
 
 ## 직접 구성하는 것과의 차이
 
-| | 직접 구성 | pg_project |
+| | 직접 구성 | pgboxed |
 |---|---|---|
 | 의존 rpm | 하나씩 찾아 반입 | OS 와 PG 버전에 맞춰 한 번에 모으고, `--verify` 로 미리 시험 빌드 |
 | 같은 구성 재현 | 문서에 의존 | `BUILD_LOCK.txt` 로 같은 버전을 다시 받음 |
@@ -46,7 +46,7 @@ O 있음 / △ 일부 / `-` 없거나 문서에서 확인하지 못함
 | 장애 전환 확인 | 수동 | `ha_test.sh` 가 시간을 재고 리포트 작성 |
 | 삭제 | 흔적을 직접 찾음 | `uninstall.sh` 로 미리 보고 지움 |
 
-## pg_project 가 못하는 것
+## pgboxed 가 못하는 것
 
 - 메이저 / 마이너 버전 업그레이드 자동화 (마이너는 운영가이드 11-2 의 수동 절차)
 - Debian / Ubuntu / arm64, 클라우드의 VIP (ARP 를 쓸 수 없는 환경)

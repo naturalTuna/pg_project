@@ -1,6 +1,6 @@
 #!/bin/bash
 # SPDX-License-Identifier: MIT
-# Copyright (c) 2026 naturalTuna — https://github.com/naturalTuna/pg_project
+# Copyright (c) 2026 naturalTuna — https://github.com/naturalTuna/pgboxed
 # uninstall.sh 테스트 — 실제 PG18 으로 설치 흔적을 만들고 dry-run / 범위 옵션 / 정지 / 보호장치 확인
 #   single : 이 서버 (실제 postmaster, crontab·systemd 는 대역)
 #   ha     : etcd 서버(이 서버) + DB 노드 2대(ssh 대역 → 노드별 디렉토리), Leader 는 가짜 REST 로 판별

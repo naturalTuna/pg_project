@@ -1,6 +1,6 @@
 #!/bin/bash
 # SPDX-License-Identifier: MIT
-# Copyright (c) 2026 naturalTuna — https://github.com/naturalTuna/pg_project
+# Copyright (c) 2026 naturalTuna — https://github.com/naturalTuna/pgboxed
 # ============================================================
 #  lib/common.sh  —  출력 함수 / conf 생성 / 패키지 설치 / 빌드 / 공통 유틸
 #  postgresql_install.sh 가 source 해서 사용 (단독 실행 X)
@@ -172,7 +172,7 @@ log_connections   = on
 log_disconnections= on
 log_lock_waits    = on
 
-# ── 쿼리 통계 (pgmon Statement / pgtune) ──────────────────
+# ── 쿼리 통계 (pgmonhub Statement / pgplanwise) ──────────────────
 shared_preload_libraries   = 'pg_stat_statements'
 pg_stat_statements.max     = 10000
 pg_stat_statements.track   = top
@@ -405,7 +405,7 @@ ROOTMSG
 PGP_RECORD_DIR_REL=".pg_project"
 fn_install_record() {   # fn_install_record <ROLE single|etcd|db>
     cat <<REC
-# pg_project 설치 기록 — uninstall.sh 가 읽음 (지우면 uninstall 은 ~/.postgresrc 로 추정)
+# pgboxed 설치 기록 — uninstall.sh 가 읽음 (지우면 uninstall 은 ~/.postgresrc 로 추정)
 # 생성: postgresql_install.sh  $(date '+%Y-%m-%d %H:%M:%S')
 INSTALL_MODE="${INSTALL_MODE}"
 ROLE="$1"

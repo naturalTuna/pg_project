@@ -1,11 +1,12 @@
 # SPDX-License-Identifier: MIT
-# Copyright (c) 2026 naturalTuna — https://github.com/naturalTuna/pg_project
+# Copyright (c) 2026 naturalTuna — https://github.com/naturalTuna/pgboxed
 # =============================================================
 # PR 을 올리거나 main 에 머지되면 pg_installer/tests/ 의 테스트를 자동 실행  [naturalTuna]
 #   basic : 문법 검사 + PostgreSQL 없이 되는 테스트
 #   pg    : 실제 PG 15~19 / etcd / Patroni / pgbouncer 로 하는 테스트 (기준 18)
 #   vip   : 네트워크 네임스페이스를 쓰는 테스트 (root)
-# 여기서 확인하지 않는 것: rpm 다운로드(Rocky), 실서버 3대 HA 설치, watchdog / 전원 OFF
+#   bundle: Rocky 8 / 9 컨테이너에서 pg_download.sh 로 실제 번들 만들기 (rpm 다운로드 포함)
+# 여기서 확인하지 않는 것: 번들로 실서버 3대 HA 설치, watchdog / 전원 OFF
 # 테스트를 새로 만들면 이 파일에도 step 을 추가할 것 (빠지면 basic 의 "빠진 테스트" 검사가 실패)
 # =============================================================
 name: ci
@@ -101,12 +102,12 @@ jobs:
           # 설치 스크립트는 root 가 아닌 계정으로 돌린다. sudo 도 없는 새 계정을 써서
           # 테스트가 러너의 systemd / 시스템 설정을 건드리지 않게 한다.
           sudo useradd -m -s /bin/bash pgci
-          sudo cp -r "$GITHUB_WORKSPACE" /srv/pg_project && sudo chown -R pgci: /srv/pg_project
+          sudo cp -r "$GITHUB_WORKSPACE" /srv/pgboxed && sudo chown -R pgci: /srv/pgboxed
           echo "PG=$PG" > /opt/ci/pg.env
           cat > /opt/ci/run.sh <<'S'
           #!/bin/bash
           source /opt/ci/pg.env
-          cd /srv/pg_project && exec sudo -u pgci env -i USER=pgci LOGNAME=pgci HOME=/home/pgci LANG=C.UTF-8 \
+          cd /srv/pgboxed && exec sudo -u pgci env -i USER=pgci LOGNAME=pgci HOME=/home/pgci LANG=C.UTF-8 \
             PATH=/opt/ci/venv/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin \
             PG_BIN="/usr/lib/postgresql/$PG/bin" ETCD_BIN=/opt/ci/etcd/etcd \
             PGB_TARBALL="$(ls /opt/ci/pgbouncer-*.tar.gz)" bash "$1"
@@ -123,6 +124,42 @@ jobs:
       - name: 삭제 스크립트 (test_uninstall)
         if: ${{ !cancelled() }}
         run: bash /opt/ci/run.sh pg_installer/tests/test_uninstall.sh
+
+  bundle:
+    name: 번들 만들기 (Rocky ${{ matrix.el }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        el: [9, 8]
+    container: rockylinux/rockylinux:${{ matrix.el }}
+    steps:
+      - name: 준비 (설치 스크립트는 root 가 아닌 계정으로)
+        run: |
+          dnf install -y -q sudo tar gzip git python3 wget findutils diffutils >/dev/null
+          useradd -m ci && echo 'ci ALL=(ALL) NOPASSWD:ALL' > /etc/sudoers.d/ci
+      - uses: actions/checkout@v6
+      - name: pg_download.sh (PG 18, ha, pgmonhub + pgmover, Oracle 파일 없이)
+        run: |
+          cp -r "$GITHUB_WORKSPACE" /home/ci/src && chown -R ci: /home/ci/src
+          printf '18\nha\ny\ny\nn\ny\n' > /tmp/answers
+          sudo -u ci bash -c 'cd ~/src && bash pg_download.sh < /tmp/answers' > /tmp/download.log 2>&1 || { tail -80 /tmp/download.log; exit 1; }
+          tail -45 /tmp/download.log
+      - name: 번들 확인
+        run: |
+          cd /home/ci/src/postgresql
+          sha256sum -c --quiet SHA256SUMS
+          ls PKG/*.rpm | wc -l; grep -E '^(PG_VERSION|PGMONHUB|PGPLANWISE|PGMOVER)=' BUILD_LOCK.txt
+          # modules.lock 의 버전이 그대로 들어갔는지
+          grep -E '^[a-z]+=' ../modules.lock | sed -E 's/ .*//' | while IFS== read -r n v; do grep -qx "${n^^}=$v" BUILD_LOCK.txt || { echo "::error::$n $v"; exit 1; }; done
+          for f in monitoring/pgmonhub/pgmonhub.sh monitoring/pgmonhub/bin/pgmonhub-server-amd64 tools/pgplanwise/pgplanwise.py tools/pgmover/pgmover.sh postgresql_install.sh installer/patroni_pkgs.tar.gz; do
+            [[ -s $f ]] || { echo "::error::번들에 없음: $f"; exit 1; }; done
+          for d in monitoring/pgmon tools/pg_tune tools/pgmig; do [[ ! -e $d ]] || { echo "::error::옛 이름이 남음: $d"; exit 1; }; done
+          # 이 OS 의 기본 python3 / glibc 로 실행되는지
+          python3 --version; python3 tools/pgplanwise/pgplanwise.py --help >/dev/null
+          monitoring/pgmonhub/bin/pgmonhub-server-amd64 version
+          bash tools/pgmover/pgmover.sh --help >/dev/null
 
   vip:
     name: VIP 중복 감지

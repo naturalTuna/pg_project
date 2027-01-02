@@ -1,6 +1,6 @@
 #!/bin/bash
 # SPDX-License-Identifier: MIT
-# Copyright (c) 2026 naturalTuna — https://github.com/naturalTuna/pg_project
+# Copyright (c) 2026 naturalTuna — https://github.com/naturalTuna/pgboxed
 # shellcheck disable=SC2034,SC2329  # lib/vip.sh 가 읽는 입력 변수를 테스트에서 채움 / trap 으로 부르는 함수
 # vip_check.sh VIP 중복(다른 MAC) 감지 + vip_watch 마커 전달 테스트
 #   네트워크 네임스페이스로 같은 L2 에 노드 2대(A=primary, B=standby) + 감시 서버(루트 ns)를 만들고

@@ -1,6 +1,6 @@
 #!/bin/bash
 # SPDX-License-Identifier: MIT
-# Copyright (c) 2026 naturalTuna — https://github.com/naturalTuna/pg_project
+# Copyright (c) 2026 naturalTuna — https://github.com/naturalTuna/pgboxed
 # ============================================================
 #  lib/pgbouncer.sh  —  pgbouncer (커넥션 풀러) 빌드 / 서비스 등록 / 켜기·끄기 도구
 #  postgresql_install.sh 가 source 해서 사용 (단독 실행 X)
@@ -76,10 +76,10 @@ fn_build_pgbouncer_local() {
 fn_pgb_unit() {   # fn_pgb_unit <user> <group>
     local PGB_HOME; PGB_HOME=$(fn_pgb_home)
     cat <<UNIT
-# pgbouncer.service — 생성: pg_project postgresql_install.sh
+# pgbouncer.service — 생성: pgboxed postgresql_install.sh
 # 기본 비활성. 켜기: pgbouncer_setup.sh enable  (설정 생성 + enable + start)
 [Unit]
-Description=PgBouncer connection pooler (pg_project)
+Description=PgBouncer connection pooler (pgboxed)
 After=network-online.target
 Wants=network-online.target
 ConditionPathExists=${PGB_HOME}/conf/pgbouncer.ini
@@ -168,7 +168,7 @@ set -e
 umask 077
 mkdir -p "${PGB_HOME}/conf" "${PGB_HOME}/run"
 cat > "${PGB_HOME}/conf/pgbouncer.ini" <<'INI'
-;; pgbouncer.ini — 생성: pgbouncer_setup.sh enable (pg_project)  $(date '+%Y-%m-%d %H:%M:%S')
+;; pgbouncer.ini — 생성: pgbouncer_setup.sh enable (pgboxed)  $(date '+%Y-%m-%d %H:%M:%S')
 ;; 앱 접속: $( [[ -n "${VIP}" ]] && echo "${VIP}:${PGB_PORT} (VIP → 항상 Primary)" || echo "<이 서버>:${PGB_PORT}" )
 [databases]
 * = host=127.0.0.1 port=${PG_PORT}
