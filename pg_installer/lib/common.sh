@@ -203,10 +203,18 @@ fn_install_pkg_local() {
         local TMP
         TMP=$(mktemp -d)
         tar -zxf "${PKG_TGZ}" -C "${TMP}" >> "${LOG_INSTALL}" 2>&1
-        #sudo rpm -Uvh --force "${TMP}"/PKG/*.rpm >> "${LOG_INSTALL}" 2>&1 || true
-        sudo dnf install -y --skip-broken "${TMP}"/PKG/*.rpm >> "${LOG_INSTALL}" 2>&1 || true
+        # 저장소를 끄고 받아 온 rpm 만으로 설치. 폐쇄망에서도 기본 repo 파일은 켜져 있어서,
+        # 그대로 두면 dnf 가 저장소 정보를 받으려다 전체를 실패시킴 (naturalTuna)
+        local _rc=0
+        sudo dnf install -y --disablerepo='*' --skip-broken "${TMP}"/PKG/*.rpm >> "${LOG_INSTALL}" 2>&1 || _rc=$?
+        # 마이너 버전 차이 등으로 모자라면, 사내 저장소가 있는 곳은 그걸로 한 번 더
+        if [[ ${_rc} -ne 0 ]] || ! command -v gcc &>/dev/null || ! command -v make &>/dev/null; then
+            _rc=0
+            sudo dnf install -y --skip-broken "${TMP}"/PKG/*.rpm >> "${LOG_INSTALL}" 2>&1 || _rc=$?
+        fi
         rm -rf "${TMP}"
-        info "의존 패키지 설치 완료"
+        if [[ ${_rc} -eq 0 ]]; then info "의존 패키지 설치 완료"
+        else warn "의존 패키지 설치 실패 (dnf 종료 코드 ${_rc}) → ${LOG_INSTALL} 확인"; fi
     else
         warn "PKG.tar.gz 없음. 의존패키지가 사전 설치되어 있어야 합니다."
     fi
@@ -221,7 +229,8 @@ fn_build_pg_local() {
     for _t in gcc make bison flex; do command -v "${_t}" &>/dev/null || _need+=("${_t}"); done
     if [[ ${#_need[@]} -gt 0 ]]; then
         error "빌드 도구 없음: ${_need[*]}
-    PKG 에 rpm 이 제대로 들어있지 않습니다:  ls ${INSTALLER_DIR}/../PKG | wc -l
+    설치 로그 확인:  tail -50 ${LOG_INSTALL}
+    PKG 에 rpm 이 적으면 (정상은 수백 개):  ls ${INSTALLER_DIR}/../PKG | wc -l
     pg_download.sh 로 다시 받은 뒤 installer/PKG.tar.gz 를 지우고 재실행하세요."
     fi
 

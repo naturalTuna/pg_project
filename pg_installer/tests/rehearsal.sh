@@ -25,7 +25,7 @@ FROM rockylinux/rockylinux:$EL
 RUN dnf install -y systemd openssh-server openssh-clients sudo cronie iproute iputils procps-ng hostname tar gzip which findutils diffutils python3 && dnf clean all
 RUN useradd -m postgres && echo 'postgres ALL=(ALL) NOPASSWD: ALL' > /etc/sudoers.d/postgres && ssh-keygen -A && rm -f /run/nologin \
  && su postgres -c "mkdir -m700 ~/.ssh && ssh-keygen -q -t rsa -N '' -f ~/.ssh/id_rsa && cp ~/.ssh/id_rsa.pub ~/.ssh/authorized_keys && printf 'StrictHostKeyChecking no\nLogLevel ERROR\n' > ~/.ssh/config && chmod 600 ~/.ssh/*"
-RUN for d in /postgres /pgdata /pgbackup; do mkdir -p \$d && chown postgres: \$d; done && systemctl enable sshd crond
+RUN for d in /postgres /pgdata /pgbackup; do mkdir -p \$d && chown postgres: \$d; done && systemctl enable sshd crond && chmod 400 /etc/shadow
 CMD ["/usr/sbin/init"]
 D
 docker network create --internal --subnet $SUB.0/24 $NET >/dev/null || exit 1

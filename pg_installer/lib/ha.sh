@@ -342,7 +342,9 @@ RMKDIR
 TMP=\$(mktemp -d)
 tar -zxf "${_RT}/PKG.tar.gz" -C "\${TMP}"
 # dnf 로 설치 가능한 것만 설치 (--skip-broken: -devel 등 버전이 안 맞는 일부 때문에 전체가 실패하지 않도록)
-sudo dnf install -y --skip-broken "\${TMP}"/PKG/*.rpm \
+# 저장소는 끔: 폐쇄망에서 기본 repo 가 켜져 있으면 dnf 가 통째로 실패함
+sudo dnf install -y --disablerepo='*' --skip-broken "\${TMP}"/PKG/*.rpm \
+    || sudo dnf install -y --skip-broken "\${TMP}"/PKG/*.rpm \
     || sudo rpm -Uvh --force --nodeps "\${TMP}"/PKG/*.rpm \
     || true
 rm -rf "\${TMP}" "${_RT}"
@@ -445,7 +447,9 @@ SMKDIR
 TMP=\$(mktemp -d)
 tar -zxf "${_RT}/PKG.tar.gz" -C "\${TMP}"
 # dnf 로 설치 가능한 것만 설치 (--skip-broken: -devel 등 버전이 안 맞는 일부 때문에 전체가 실패하지 않도록)
-sudo dnf install -y --skip-broken "\${TMP}"/PKG/*.rpm \
+# 저장소는 끔: 폐쇄망에서 기본 repo 가 켜져 있으면 dnf 가 통째로 실패함
+sudo dnf install -y --disablerepo='*' --skip-broken "\${TMP}"/PKG/*.rpm \
+    || sudo dnf install -y --skip-broken "\${TMP}"/PKG/*.rpm \
     || sudo rpm -Uvh --force --nodeps "\${TMP}"/PKG/*.rpm \
     || true
 rm -rf "\${TMP}" "${_RT}"
