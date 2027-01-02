@@ -140,10 +140,10 @@ jobs:
           dnf install -y -q sudo tar gzip git python3 wget findutils diffutils >/dev/null
           useradd -m ci && echo 'ci ALL=(ALL) NOPASSWD:ALL' > /etc/sudoers.d/ci
       - uses: actions/checkout@v6
-      - name: pg_download.sh (PG 18, ha, pgmonhub + pgmover, Oracle 파일 없이)
+      - name: pg_download.sh (기본 PG 버전, ha, pgmonhub + pgmover, Oracle 파일 없이)
         run: |
           cp -r "$GITHUB_WORKSPACE" /home/ci/src && chown -R ci: /home/ci/src
-          printf '18\nha\ny\ny\nn\ny\n' > /tmp/answers
+          printf '\nha\ny\ny\nn\ny\n' > /tmp/answers
           sudo -u ci bash -c 'cd ~/src && bash pg_download.sh < /tmp/answers' > /tmp/download.log 2>&1 || { tail -80 /tmp/download.log; exit 1; }
           tail -45 /tmp/download.log
       - name: 번들 확인
