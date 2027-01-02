@@ -1,12 +1,14 @@
 ================================================================================
   pg_project  설치 가이드
 ================================================================================
-  대상      : naturalTuna/pg_project  (2026-12 기준: pgmon / pgtune 은 별도 레포 릴리스 사용)
+  대상      : naturalTuna/pg_project  (도구 pgmon / pgtune / pgmig 은 별도 레포 릴리스 사용)
   OS        : RHEL 계열 8/9 (Rocky, Alma), x86_64
-  작성일    : 2026-11-09
+  작성일    : 2026-11-09  (최종 수정 2027-01-02)
   같이 보기 : 아키텍처_가이드.pdf  (그림으로 보는 구성 / 장애 동작)
               운영가이드.txt       (설치 후 관리 / 장애 대응)
               pgmon 가이드         (모니터링 상세)  https://github.com/naturalTuna/pgmon 의 docs/
+              comparison.md        (다른 배포 도구와 비교)
+              ai-guide.md          (생성형 AI 에 첨부하는 안내서)
 
   목차
     1. 구성 요소
@@ -42,7 +44,8 @@
   ha_test.sh               HA 동작 자동 테스트 + 리포트
   uninstall.sh             삭제 (기본 --dry-run, 범위 옵션, HA 는 etcd 서버에서 전체)
   monitoring/pgmon         터미널 모니터링 (수집 데몬 + 알림), pgmon_check.sh 점검
-  tools/pg_tune            규칙 기반 쿼리 튜너 (hypopg / pg_hint_plan 검증)
+  tools/pg_tune            pgtune. 규칙 기반 쿼리 튜너 (hypopg / pg_hint_plan 검증). Python 3.7 이상 필요
+  tools/pgmig              pgmig. Oracle -> PostgreSQL 이관 (다운로드 때 고른 경우만)
 
 
 ================================================================================
@@ -193,10 +196,10 @@
     직접: $ bash scripts/update_modules_lock.sh      최신 릴리스로 수정 (sha256 까지 확인)
     특정 버전으로 고정하려면
     1) 릴리스의 .sha256 값 확인
-       $ curl -sL https://github.com/naturalTuna/pgmon/releases/download/v1.1.0/pgmon-1.1.0.tar.gz.sha256
+       $ curl -sL https://github.com/naturalTuna/pgmon/releases/download/vX.Y.Z/pgmon-X.Y.Z.tar.gz.sha256
     2) modules.lock 의 버전과 sha256 을 같이 수정
     GitHub 릴리스를 못 받는 서버면 따로 받아 푼 폴더를 지정 (sha256 은 직접 확인)
-       $ PGMON_SRC=/경로/pgmon-1.1.0 PGTUNE_SRC=/경로/pgtune-0.3.0 bash pg_download.sh
+       $ PGMON_SRC=/경로/pgmon-X.Y.Z PGTUNE_SRC=/경로/pgtune-X.Y.Z bash pg_download.sh
 
   --verify (선택)
     다운로드 서버에 빌드 환경을 설치하고 PG + extension + pgBackRest 시험 빌드
@@ -204,7 +207,7 @@
 
   pgmig 사용 (넣은 경우, PG 설치 후 PG 서버에서. HA 는 모든 DB 노드에서 build.sh)
     $ bash tools/pgmig_fdw/build.sh --pg-config <PG설치경로>/bin/pg_config
-    이후 순서는 tools/pgmig/README.txt
+    이후 순서는 tools/pgmig/README.txt (1.2.0 부터는 tools/pgmig/docs/guide.txt 도)
 
   결과 확인
     postgresql/BUILD_LOCK.txt          받은 구성 기록 (PG, 기능, extension 태그, pgBackRest, pgmon, pgtune)
@@ -529,6 +532,9 @@
   pgBackRest check 실패 (HA)          DB 노드 -> etcd 서버 SSH:
                                         ssh <DB노드> "ssh -o BatchMode=yes <etcd> true"
                                       DB 노드 /postgres/app/etc/backup/pgbackrest/log/
+  pgtune 이 SyntaxError 로 안 됨       EL8 의 기본 python3 는 3.6 이라 실행되지 않음 (3.7 이상 필요)
+                                      dnf install python39 후 python3.9 로 실행 (번들에는 들어 있지 않음)
+                                      pgmon 에서 부를 때: PGTUNE_CMD="python3.9 <경로>/pgtune.py"
   설치 로그                           /pgdata/log/pg_install.log
                                       HA 는 /pgdata/log/ha_setup.log 도
 
